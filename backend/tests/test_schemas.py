@@ -306,3 +306,59 @@ def test_engineering_reviewer_accepts_percentage_with_matching_coverage_evidence
         result = review_engineering(evidence)
 
     assert result.findings[0].title == "Test coverage is reported as 85%"
+
+
+def test_engineering_reviewer_rejects_percentage_with_unrelated_evidence():
+    evidence = [
+        {
+            "category": "deployment",
+            "metric": "deployment_success_percentage",
+            "value": 85,
+        }
+    ]
+    response_data = {
+        "summary": "The repository has 85% test coverage.",
+        "findings": [],
+    }
+
+    client = MagicMock()
+    client.chat.completions.create.return_value.choices = [
+        MagicMock(
+            message=MagicMock(content=json.dumps(response_data))
+        )
+    ]
+
+    with (
+        patch("backend.app.reviewer.Groq", return_value=client),
+        patch("backend.app.reviewer.get_groq_api_key", return_value="test-key"),
+        pytest.raises(ValueError, match="unsupported evidence"),
+    ):
+        review_engineering(evidence)
+
+
+def test_engineering_reviewer_rejects_percentage_without_test_coverage_metric():
+    evidence = [
+        {
+            "category": "testing",
+            "metric": "coverage_percentage",
+            "value": 85,
+        }
+    ]
+    response_data = {
+        "summary": "The repository has 85% test coverage.",
+        "findings": [],
+    }
+
+    client = MagicMock()
+    client.chat.completions.create.return_value.choices = [
+        MagicMock(
+            message=MagicMock(content=json.dumps(response_data))
+        )
+    ]
+
+    with (
+        patch("backend.app.reviewer.Groq", return_value=client),
+        patch("backend.app.reviewer.get_groq_api_key", return_value="test-key"),
+        pytest.raises(ValueError, match="unsupported evidence"),
+    ):
+        review_engineering(evidence)
