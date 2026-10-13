@@ -221,3 +221,54 @@ def test_recommendations_reject_unknown_severity():
 
     with pytest.raises(ValueError, match="Unsupported finding severity"):
         generate_recommendations(findings, [])
+
+
+def test_testing_score_rationale_only_claims_test_file_presence():
+    evidence = [
+        {
+            "category": "testing",
+            "metric": "test_file",
+            "value": "tests/test_app.py",
+        }
+    ]
+
+    scores = calculate_repository_scores(evidence)
+    rationale = scores["engineering"].components["testing"].rationale.lower()
+
+    assert "test files were detected" in rationale
+    assert "coverage" not in rationale
+    assert "test quality" not in rationale
+
+
+def test_ci_score_rationale_does_not_claim_workflow_success():
+    evidence = [
+        {
+            "category": "ci_cd",
+            "metric": "configuration_file",
+            "value": ".github/workflows/ci.yml",
+        }
+    ]
+
+    scores = calculate_repository_scores(evidence)
+    rationale = scores["engineering"].components["ci_cd"].rationale.lower()
+
+    assert "configuration was detected" in rationale
+    assert "workflow passed" not in rationale
+    assert "ci succeeded" not in rationale
+
+
+def test_readme_score_rationale_only_claims_readme_presence():
+    evidence = [
+        {
+            "category": "documentation",
+            "metric": "documentation_file",
+            "value": "README.md",
+        }
+    ]
+
+    scores = calculate_repository_scores(evidence)
+    rationale = scores["recruiter"].components["readme"].rationale.lower()
+
+    assert "readme.md was detected" in rationale
+    assert "comprehensive documentation" not in rationale
+    assert "documentation quality was verified" not in rationale
