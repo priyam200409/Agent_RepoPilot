@@ -1,5 +1,6 @@
 
 import json
+import re
 
 from groq import Groq
 from pydantic import ValidationError
@@ -46,6 +47,46 @@ def _validate_evidence_grounding(
                     f"Groq returned a {reviewer_name} review "
                     "with unsupported evidence"
                 )
+
+
+def _validate_quantified_claims(
+    review: ReviewResult,
+    supplied_evidence: list[dict],
+) -> None:
+    """Reject percentage claims without matching test-coverage evidence."""
+    texts = [review.summary]
+
+    for finding in review.findings:
+        texts.extend(
+            [
+                finding.title,
+                finding.explanation,
+                finding.recommendation,
+            ]
+        )
+
+    percentages = {
+        float(match)
+        for text in texts
+        for match in re.findall(r"\b(\d+(?:\.\d+)?)\s*%", text)
+    }
+
+    if not percentages:
+        return
+
+    supported_percentages = {
+        float(item["value"])
+        for item in supplied_evidence
+        if "test_coverage" in item.get("metric", "").lower()
+        and isinstance(item.get("value"), (int, float))
+        and not isinstance(item.get("value"), bool)
+    }
+
+    if not percentages.issubset(supported_percentages):
+        raise ValueError(
+            "unsupported evidence: percentage claim lacks "
+            "matching test coverage evidence"
+        )
 
 
 def _run_review(
@@ -124,6 +165,7 @@ def _run_review(
                 evidence,
                 reviewer_name,
             )
+            _validate_quantified_claims(review, evidence)
 
             return review
 
@@ -131,8 +173,7 @@ def _run_review(
             last_error = exc
 
         except ValueError as exc:
-            # Unsupported evidence is a guardrail violation, not a
-            # formatting problem, so fail immediately.
+            # Evidence violations are guardrail failures, not formatting errors.
             if "unsupported evidence" in str(exc):
                 raise
 

@@ -211,3 +211,98 @@ def test_recruiter_reviewer_validates_groq_response():
     assert result.findings[0].id == "REC-001"
     request = client.chat.completions.create.call_args.kwargs
     assert "recruiter" in request["messages"][0]["content"].lower()
+
+def test_engineering_reviewer_rejects_claim_not_supported_by_evidence():
+    evidence = [
+        {
+            "category": "documentation",
+            "metric": "readme_nonempty",
+            "value": True,
+        }
+    ]
+
+    unsupported_response = {
+        "summary": "The repository has complete test coverage.",
+        "findings": [
+            {
+                "id": "ENG-001",
+                "category": "testing",
+                "severity": "high",
+                "title": "Complete test coverage",
+                "explanation": (
+                    "The repository has 100% test coverage."
+                ),
+                "evidence": [
+                    {
+                        "category": "documentation",
+                        "metric": "readme_nonempty",
+                        "value": True,
+                    }
+                ],
+                "recommendation": (
+                    "Maintain the existing 100% test coverage."
+                ),
+            }
+        ],
+    }
+
+    client = MagicMock()
+    client.chat.completions.create.return_value.choices = [
+        MagicMock(
+            message=MagicMock(
+                content=json.dumps(unsupported_response)
+            )
+        )
+    ]
+
+    with (
+        patch(
+            "backend.app.reviewer.Groq",
+            return_value=client,
+        ),
+        patch(
+            "backend.app.reviewer.get_groq_api_key",
+            return_value="test-key",
+        ),
+        pytest.raises(
+            ValueError,
+            match="unsupported evidence",
+        ),
+    ):
+        review_engineering(evidence)
+
+def test_engineering_reviewer_accepts_percentage_with_matching_coverage_evidence():
+    evidence = [
+        {
+            "category": "testing",
+            "metric": "test_coverage_percentage",
+            "value": 85,
+        }
+    ]
+    valid_response = {
+        "summary": "The repository reports 85% test coverage.",
+        "findings": [
+            {
+                "id": "ENG-002",
+                "category": "testing",
+                "severity": "info",
+                "title": "Test coverage is reported as 85%",
+                "explanation": "The supplied evidence reports 85% test coverage.",
+                "evidence": evidence,
+                "recommendation": "Maintain and monitor test coverage.",
+            }
+        ],
+    }
+
+    client = MagicMock()
+    client.chat.completions.create.return_value.choices = [
+        MagicMock(message=MagicMock(content=json.dumps(valid_response)))
+    ]
+
+    with (
+        patch("backend.app.reviewer.Groq", return_value=client),
+        patch("backend.app.reviewer.get_groq_api_key", return_value="test-key"),
+    ):
+        result = review_engineering(evidence)
+
+    assert result.findings[0].title == "Test coverage is reported as 85%"
