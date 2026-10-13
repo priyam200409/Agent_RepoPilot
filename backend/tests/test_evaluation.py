@@ -176,3 +176,51 @@ def test_evaluation_recommendations_reference_real_findings():
 
     assert recommendations[0]["priority"] == "high"
     assert recommendations[0]["finding_ids"] == ["ENG-001"]
+
+
+def test_test_file_detection_supports_common_python_and_js_patterns():
+    snapshot = make_evaluation_snapshot([
+        ("tests/test_api.py", "def test_api(): pass"),
+        ("src/api_test.py", "def test_api(): pass"),
+        ("frontend/src/App.test.tsx", "test('renders', () => {})"),
+        ("frontend/src/App.spec.js", "test('renders', () => {})"),
+        ("src/application.py", "print('not a test')"),
+    ])
+
+    evidence = analyze_repository_evidence(snapshot)
+
+    detected_test_paths = {
+        item["value"]
+        for item in evidence
+        if item["category"] == "testing"
+        and item["metric"] == "test_file"
+    }
+
+    assert detected_test_paths == {
+        "tests/test_api.py",
+        "src/api_test.py",
+        "frontend/src/App.test.tsx",
+        "frontend/src/App.spec.js",
+    }
+
+
+def test_test_file_detection_is_case_insensitive_for_supported_patterns():
+    snapshot = make_evaluation_snapshot([
+        ("tests/Test_API.PY", "def test_api(): pass"),
+        ("src/App.TEST.JS", "test('app', () => {})"),
+        ("src/application.py", "print('not a test')"),
+    ])
+
+    evidence = analyze_repository_evidence(snapshot)
+
+    detected_test_paths = {
+        item["value"]
+        for item in evidence
+        if item["category"] == "testing"
+        and item["metric"] == "test_file"
+    }
+
+    assert detected_test_paths == {
+        "tests/Test_API.PY",
+        "src/App.TEST.JS",
+    }
