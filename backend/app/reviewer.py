@@ -53,7 +53,7 @@ def _validate_quantified_claims(
     review: ReviewResult,
     supplied_evidence: list[dict],
 ) -> None:
-    """Reject percentage claims without matching test-coverage evidence."""
+    """Reject test-coverage percentages that lack matching evidence."""
     texts = [review.summary]
 
     for finding in review.findings:
@@ -65,14 +65,26 @@ def _validate_quantified_claims(
             ]
         )
 
-    percentages = {
-        float(match)
+    coverage_claims = [
+        match
         for text in texts
-        for match in re.findall(r"\b(\d+(?:\.\d+)?)\s*%", text)
-    }
+        for match in re.finditer(
+            r"\b(\d+(?:\.\d+)?)\s*%\s*(?:test\s+)?coverage\b"
+            r"|\bcoverage\s+(?:of\s+)?(\d+(?:\.\d+)?)\s*%",
+            text,
+            flags=re.IGNORECASE,
+        )
+    ]
 
-    if not percentages:
+    if not coverage_claims:
         return
+
+    claimed_percentages = {
+        float(value)
+        for match in coverage_claims
+        for value in match.groups()
+        if value is not None
+    }
 
     supported_percentages = {
         float(item["value"])
@@ -82,7 +94,7 @@ def _validate_quantified_claims(
         and not isinstance(item.get("value"), bool)
     }
 
-    if not percentages.issubset(supported_percentages):
+    if not claimed_percentages.issubset(supported_percentages):
         raise ValueError(
             "unsupported evidence: percentage claim lacks "
             "matching test coverage evidence"
