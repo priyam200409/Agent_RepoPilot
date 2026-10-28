@@ -342,7 +342,7 @@ def fetch_repository_metadata(owner: str, repository: str) -> dict:
         response = get_bounded_response(
             url,
             max_response_size=MAX_METADATA_RESPONSE_SIZE,
-            timeout=REQUEST_TIMEOUT,
+            timeout=10,
         )
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 404:
