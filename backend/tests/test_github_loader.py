@@ -1,5 +1,6 @@
 
 import base64
+import json
 from contextlib import contextmanager
 
 import httpx
@@ -30,7 +31,8 @@ class FakeStreamResponse:
         self.status_code = status_code
         self.headers = headers or {}
         self.request = httpx.Request(
-            "GET", "https://api.github.com/test"
+            "GET",
+            "https://api.github.com/test",
         )
         self._body = body
         self._chunks = chunks if chunks is not None else [body]
@@ -56,8 +58,6 @@ def install_stream_mock(monkeypatch, response):
 
 
 def make_json_response(data):
-    import json
-
     return FakeStreamResponse(
         json.dumps(data).encode("utf-8"),
         headers={"content-type": "application/json"},
@@ -239,7 +239,9 @@ def test_bounded_response_rejects_oversized_content_length(
 ):
     response = FakeStreamResponse(
         b"",
-        headers={"content-length": str(MAX_METADATA_RESPONSE_SIZE + 1)},
+        headers={
+            "content-length": str(MAX_METADATA_RESPONSE_SIZE + 1)
+        },
     )
     install_stream_mock(monkeypatch, response)
 
@@ -281,7 +283,9 @@ def test_bounded_response_rejects_oversized_stream_without_length(
 
 
 def test_bounded_response_accepts_body_within_limit(monkeypatch):
-    response = FakeStreamResponse(chunks=[b"hello", b" world"])
+    response = FakeStreamResponse(
+        chunks=[b"hello", b" world"]
+    )
     install_stream_mock(monkeypatch, response)
 
     result = loader.get_bounded_response(
@@ -328,3 +332,37 @@ def test_build_snapshot_rejects_total_content_limit(monkeypatch):
         loader.build_repository_snapshot(
             "https://github.com/owner/repo"
         )
+
+
+
+def fetch_repository_metadata(owner: str, repository: str) -> dict:
+    url = f"https://api.github.com/repos/{owner}/{repository}"
+
+    try:
+        response = get_bounded_response(
+            url,
+            max_response_size=MAX_METADATA_RESPONSE_SIZE,
+            timeout=REQUEST_TIMEOUT,
+        )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            raise ValueError("GitHub repository not found") from exc
+        raise
+
+    try:
+        metadata = response.json()
+    except ValueError as exc:
+        raise ValueError("Invalid GitHub repository metadata") from exc
+
+    if not isinstance(metadata, dict):
+        raise ValueError("Invalid GitHub repository metadata")
+
+    default_branch = metadata.get("default_branch")
+    if not isinstance(default_branch, str) or not default_branch:
+        raise ValueError("Invalid GitHub repository default branch")
+
+    return {
+        "owner": owner,
+        "repository": repository,
+        "default_branch": default_branch,
+    }

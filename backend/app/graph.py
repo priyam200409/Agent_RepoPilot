@@ -1,4 +1,5 @@
 
+import httpx
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -21,6 +22,10 @@ from backend.app.schemas import (
 
 class RepositoryLoadError(Exception):
     """Raised when a GitHub repository cannot be loaded."""
+
+    def __init__(self, message: str, status_code: int = 400):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class AnalysisState(TypedDict):
@@ -55,10 +60,31 @@ def initialize_analysis(state: AnalysisState) -> dict:
 def load_repository(state: AnalysisState) -> dict:
     try:
         snapshot = build_repository_snapshot(state["repository_url"])
+
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            raise RepositoryLoadError(
+                "GitHub repository not found"
+            ) from exc
+
+        raise RepositoryLoadError(
+            "GitHub API request failed",
+            status_code=502,
+        ) from exc
+
+    except httpx.RequestError as exc:
+        raise RepositoryLoadError(
+            "Unable to connect to GitHub",
+            status_code=502,
+        ) from exc
+
     except ValueError as exc:
         raise RepositoryLoadError(str(exc)) from exc
 
-    return {"snapshot": snapshot, "status": "repository_loaded"}
+    return {
+        "snapshot": snapshot,
+        "status": "repository_loaded",
+    }
 
 
 def analyze_evidence(state: AnalysisState) -> dict:
@@ -96,14 +122,22 @@ def recruiter_review(state: AnalysisState) -> dict:
     }
 
 
-def _has_metric(evidence: list[dict], category: str, metric: str) -> bool:
+def _has_metric(
+    evidence: list[dict],
+    category: str,
+    metric: str,
+) -> bool:
     return any(
-        item.get("category") == category and item.get("metric") == metric
+        item.get("category") == category
+        and item.get("metric") == metric
         for item in evidence
     )
 
 
-def _has_documentation(evidence: list[dict], filename: str) -> bool:
+def _has_documentation(
+    evidence: list[dict],
+    filename: str,
+) -> bool:
     return any(
         item.get("category") == "documentation"
         and item.get("metric") == "documentation_file"
@@ -116,22 +150,38 @@ def _build_review_scores(
     criteria: dict[str, tuple[int, bool, str, str]],
 ) -> ReviewScores:
     components = {}
-    for name, (weight, met, positive_reason, missing_reason) in criteria.items():
+
+    for name, (
+        weight,
+        met,
+        positive_reason,
+        missing_reason,
+    ) in criteria.items():
         points = weight if met else 0
         reason = positive_reason if met else missing_reason
+
         components[name] = ScoreComponent(
             score=points,
-            rationale=f"{reason} Earned {points} of {weight} possible points.",
+            rationale=(
+                f"{reason} Earned {points} of {weight} "
+                "possible points."
+            ),
         )
 
     return ReviewScores(
-        overall=sum(component.score for component in components.values()),
+        overall=sum(
+            component.score
+            for component in components.values()
+        ),
         components=components,
     )
 
 
-def calculate_repository_scores(evidence: list[dict]) -> dict[str, ReviewScores]:
+def calculate_repository_scores(
+    evidence: list[dict],
+) -> dict[str, ReviewScores]:
     """Calculate reproducible scores from repository evidence."""
+
     file_count = next(
         (
             item.get("value", 0)
@@ -144,9 +194,15 @@ def calculate_repository_scores(evidence: list[dict]) -> dict[str, ReviewScores]
 
     has_tests = _has_metric(evidence, "testing", "test_file")
     has_ci = _has_metric(evidence, "ci_cd", "configuration_file")
-    has_dependencies = _has_metric(evidence, "dependencies", "dependency_file")
+    has_dependencies = _has_metric(
+        evidence,
+        "dependencies",
+        "dependency_file",
+    )
     has_container = _has_metric(
-        evidence, "containerization", "configuration_file"
+        evidence,
+        "containerization",
+        "configuration_file",
     )
     has_readme = _has_documentation(evidence, "README.md")
     has_additional_docs = (
@@ -161,23 +217,32 @@ def calculate_repository_scores(evidence: list[dict]) -> dict[str, ReviewScores]
 
     engineering = _build_review_scores({
         "testing": (
-            30, has_tests, "Test files were detected.",
+            30,
+            has_tests,
+            "Test files were detected.",
             "No test files were detected.",
         ),
         "ci_cd": (
-            25, has_ci, "CI/CD configuration was detected.",
+            25,
+            has_ci,
+            "CI/CD configuration was detected.",
             "No supported CI/CD configuration was detected.",
         ),
         "dependency_management": (
-            20, has_dependencies, "A recognized dependency manifest was detected.",
+            20,
+            has_dependencies,
+            "A recognized dependency manifest was detected.",
             "No recognized dependency manifest was detected.",
         ),
         "containerization": (
-            15, has_container, "Container configuration was detected.",
+            15,
+            has_container,
+            "Container configuration was detected.",
             "No supported container configuration was detected.",
         ),
         "repository_organization": (
-            10, has_organized_repository,
+            10,
+            has_organized_repository,
             "At least five analyzable files were detected.",
             "Fewer than five analyzable files were detected.",
         ),
@@ -185,37 +250,52 @@ def calculate_repository_scores(evidence: list[dict]) -> dict[str, ReviewScores]
 
     recruiter = _build_review_scores({
         "readme": (
-            35, has_readme, "README.md was detected.",
+            35,
+            has_readme,
+            "README.md was detected.",
             "README.md was not detected.",
         ),
         "additional_documentation": (
-            15, has_additional_docs, "Additional project documentation was detected.",
+            15,
+            has_additional_docs,
+            "Additional project documentation was detected.",
             "No CONTRIBUTING.md or CHANGELOG.md was detected.",
         ),
         "dependency_manifest": (
-            15, has_dependencies, "A recognized dependency manifest was detected.",
+            15,
+            has_dependencies,
+            "A recognized dependency manifest was detected.",
             "No recognized dependency manifest was detected.",
         ),
         "testing_visibility": (
-            15, has_tests, "Test files were detected.",
+            15,
+            has_tests,
+            "Test files were detected.",
             "No test files were detected.",
         ),
         "ci_cd_visibility": (
-            10, has_ci, "CI/CD configuration was detected.",
+            10,
+            has_ci,
+            "CI/CD configuration was detected.",
             "No supported CI/CD configuration was detected.",
         ),
         "repository_organization": (
-            10, has_organized_repository,
+            10,
+            has_organized_repository,
             "At least five analyzable files were detected.",
             "Fewer than five analyzable files were detected.",
         ),
     })
 
-    return {"engineering": engineering, "recruiter": recruiter}
+    return {
+        "engineering": engineering,
+        "recruiter": recruiter,
+    }
 
 
 def calculate_scores(state: AnalysisState) -> dict:
     scores = calculate_repository_scores(state["evidence"])
+
     return {
         "scores": {
             name: score.model_dump(mode="json")
@@ -239,11 +319,15 @@ def generate_recommendations(
     recommendations = []
 
     for index, finding in enumerate(
-        [*engineering_findings, *recruiter_findings], start=1
+        [*engineering_findings, *recruiter_findings],
+        start=1,
     ):
         severity = str(finding["severity"]).lower()
+
         if severity not in priority_by_severity:
-            raise ValueError(f"Unsupported finding severity: {severity}")
+            raise ValueError(
+                f"Unsupported finding severity: {severity}"
+            )
 
         recommendations.append({
             "id": f"REC-{index:03d}",
@@ -255,6 +339,7 @@ def generate_recommendations(
         })
 
     priority_rank = {"high": 0, "medium": 1, "low": 2}
+
     return sorted(
         recommendations,
         key=lambda item: priority_rank[item["priority"]],
@@ -264,7 +349,8 @@ def generate_recommendations(
 def build_recommendations(state: AnalysisState) -> dict:
     return {
         "recommendations": generate_recommendations(
-            state["findings"], state["recruiter_findings"]
+            state["findings"],
+            state["recruiter_findings"],
         ),
         "status": "recommendations_generated",
     }
@@ -276,8 +362,12 @@ def build_analysis_report(state: AnalysisState) -> dict:
         raise ValueError("Repository snapshot is required")
 
     scores = state["scores"]
-    engineering_scores = ReviewScores.model_validate(scores["engineering"])
-    recruiter_scores = ReviewScores.model_validate(scores["recruiter"])
+    engineering_scores = ReviewScores.model_validate(
+        scores["engineering"]
+    )
+    recruiter_scores = ReviewScores.model_validate(
+        scores["recruiter"]
+    )
 
     report = AnalysisReport(
         repository_url=state["repository_url"],
@@ -291,7 +381,9 @@ def build_analysis_report(state: AnalysisState) -> dict:
         engineering_scores=engineering_scores,
         recruiter_scores=recruiter_scores,
         overall_score=(
-            engineering_scores.overall + recruiter_scores.overall + 1
+            engineering_scores.overall
+            + recruiter_scores.overall
+            + 1
         ) // 2,
         recommendations=state["recommendations"],
         evidence=[
@@ -300,6 +392,7 @@ def build_analysis_report(state: AnalysisState) -> dict:
         ],
         status="completed",
     )
+
     return {
         "report": report.model_dump(mode="json"),
         "status": "completed",
@@ -308,6 +401,7 @@ def build_analysis_report(state: AnalysisState) -> dict:
 
 def build_analysis_graph():
     graph = StateGraph(AnalysisState)
+
     graph.add_node("initialize_analysis", initialize_analysis)
     graph.add_node("load_repository", load_repository)
     graph.add_node("analyze_evidence", analyze_evidence)

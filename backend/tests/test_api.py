@@ -1,4 +1,5 @@
 
+import httpx
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -73,3 +74,37 @@ def test_analyze_invalid_repository(monkeypatch):
 def test_analyze_empty_url():
     response = client.post("/api/analyze", json={"repository_url": ""})
     assert response.status_code == 422
+
+
+def test_analyze_github_http_error_returns_controlled_client_error(
+    monkeypatch,
+):
+    request = httpx.Request(
+        "GET",
+        "https://api.github.com/repos/test-owner/test-repo",
+    )
+    response = httpx.Response(503, request=request)
+    http_error = httpx.HTTPStatusError(
+        "GitHub service unavailable",
+        request=request,
+        response=response,
+    )
+
+    def fail_loading(url):
+        raise http_error
+
+    monkeypatch.setattr(
+        "backend.app.graph.build_repository_snapshot",
+        fail_loading,
+    )
+
+    result = client.post(
+        "/api/analyze",
+        json={
+            "repository_url": "https://github.com/test-owner/test-repo"
+        },
+    )
+
+    assert result.status_code == 502
+    assert result.json()["detail"] == "GitHub API request failed"
+

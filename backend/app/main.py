@@ -27,8 +27,10 @@ class AnalyzeRequest(BaseModel):
     @classmethod
     def validate_repository_url(cls, value: str) -> str:
         value = value.strip()
+
         if not value:
             raise ValueError("repository_url cannot be empty")
+
         return value.rstrip("/")
 
 
@@ -44,6 +46,9 @@ def analyze_repository(request: AnalyzeRequest):
             "repository_url": request.repository_url,
         })
     except RepositoryLoadError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
 
     return result["report"]
