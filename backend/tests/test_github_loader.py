@@ -334,35 +334,14 @@ def test_build_snapshot_rejects_total_content_limit(monkeypatch):
         )
 
 
+def test_fetch_repository_metadata_translates_404_to_not_found(
+    monkeypatch,
+):
+    response = FakeStreamResponse(status_code=404)
+    install_stream_mock(monkeypatch, response)
 
-def fetch_repository_metadata(owner: str, repository: str) -> dict:
-    url = f"https://api.github.com/repos/{owner}/{repository}"
-
-    try:
-        response = get_bounded_response(
-            url,
-            max_response_size=MAX_METADATA_RESPONSE_SIZE,
-            timeout=10,
-        )
-    except httpx.HTTPStatusError as exc:
-        if exc.response.status_code == 404:
-            raise ValueError("GitHub repository not found") from exc
-        raise
-
-    try:
-        metadata = response.json()
-    except ValueError as exc:
-        raise ValueError("Invalid GitHub repository metadata") from exc
-
-    if not isinstance(metadata, dict):
-        raise ValueError("Invalid GitHub repository metadata")
-
-    default_branch = metadata.get("default_branch")
-    if not isinstance(default_branch, str) or not default_branch:
-        raise ValueError("Invalid GitHub repository default branch")
-
-    return {
-        "owner": owner,
-        "repository": repository,
-        "default_branch": default_branch,
-    }
+    with pytest.raises(
+        ValueError,
+        match="GitHub repository not found",
+    ):
+        loader.fetch_repository_metadata("owner", "missing")

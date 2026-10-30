@@ -1,4 +1,3 @@
-
 import base64
 import binascii
 from dataclasses import dataclass
@@ -170,14 +169,18 @@ def fetch_repository_metadata(owner: str, repository: str) -> dict:
     """Fetch and validate repository metadata from GitHub."""
     url = f"{API_BASE_URL}/repos/{owner}/{repository}"
 
-    response = get_bounded_response(
-        url,
-        max_response_size=MAX_METADATA_RESPONSE_SIZE,
-        timeout=10,
-    )
-
-    if response.status_code == 404:
-        raise ValueError("GitHub repository not found")
+    # FIX: HTTPX raises HTTPStatusError inside get_bounded_response()
+    # before a 404 response can be returned to this function.
+    try:
+        response = get_bounded_response(
+            url,
+            max_response_size=MAX_METADATA_RESPONSE_SIZE,
+            timeout=10,
+        )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            raise ValueError("GitHub repository not found") from exc
+        raise
 
     try:
         data = response.json()
