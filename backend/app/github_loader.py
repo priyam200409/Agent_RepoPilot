@@ -169,8 +169,6 @@ def fetch_repository_metadata(owner: str, repository: str) -> dict:
     """Fetch and validate repository metadata from GitHub."""
     url = f"{API_BASE_URL}/repos/{owner}/{repository}"
 
-    # FIX: HTTPX raises HTTPStatusError inside get_bounded_response()
-    # before a 404 response can be returned to this function.
     try:
         response = get_bounded_response(
             url,
@@ -191,6 +189,9 @@ def fetch_repository_metadata(owner: str, repository: str) -> dict:
 
     if not isinstance(data, dict):
         raise ValueError("Invalid repository metadata from GitHub")
+
+    if data.get("private") is not False or data.get("visibility") != "public":
+        raise ValueError("Only public GitHub repositories are supported")
 
     try:
         repository_owner = data["owner"]["login"]

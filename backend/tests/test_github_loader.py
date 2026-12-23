@@ -345,3 +345,21 @@ def test_fetch_repository_metadata_translates_404_to_not_found(
         match="GitHub repository not found",
     ):
         loader.fetch_repository_metadata("owner", "missing")
+
+
+@pytest.mark.parametrize("private,visibility", [(True, "private"), (False, "internal"), (None, None)])
+def test_rejects_unverified_repository_visibility(monkeypatch, private, visibility):
+    install_stream_mock(monkeypatch, make_json_response({
+        "owner": {"login": "demo"}, "name": "repo", "default_branch": "main",
+        "private": private, "visibility": visibility,
+    }))
+    with pytest.raises(ValueError, match="Only public"):
+        loader.fetch_repository_metadata("demo", "repo")
+
+
+def test_public_repository_metadata(monkeypatch):
+    install_stream_mock(monkeypatch, make_json_response({
+        "owner": {"login": "demo"}, "name": "repo", "default_branch": "main",
+        "private": False, "visibility": "public",
+    }))
+    assert loader.fetch_repository_metadata("demo", "repo")["repository"] == "repo"
