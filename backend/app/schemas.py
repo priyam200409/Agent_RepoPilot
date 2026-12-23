@@ -1,7 +1,7 @@
 
 import json
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -97,7 +97,19 @@ def _evidence_key(reference: EvidenceReference) -> tuple[str, str, str]:
         ) from exc
 
 
+class TraceEvent(ContractModel):
+    step: Literal[
+        "load_repository", "plan_analysis", "readme", "test_content",
+        "engineering_review", "recruiter_review", "calculate_scores",
+        "build_recommendations", "build_analysis_report",
+    ]
+    status: Literal["completed", "skipped"]
+    duration_ms: int = Field(ge=0)
+    reason: Literal["No root README.md in snapshot", "No test files in snapshot"] | None = None
+
+
 class AnalysisReport(ContractModel):
+    agent_trace: list[TraceEvent] = Field(default_factory=list)
     repository_url: str = Field(min_length=1)
     repository_name: str = Field(min_length=1)
     engineering_review: ReviewResult

@@ -1,10 +1,12 @@
 
-import httpx
+from time import perf_counter
 from typing import TypedDict
+
+import httpx
 
 from langgraph.graph import END, START, StateGraph
 
-from backend.app.evidence_analyzer import analyze_repository_evidence
+from backend.app.evidence_analyzer import CHECKS, plan_checks, structure_evidence
 from backend.app.github_loader import (
     RepositorySnapshot,
     build_repository_snapshot,
@@ -17,6 +19,7 @@ from backend.app.schemas import (
     ReviewResult,
     ReviewScores,
     ScoreComponent,
+    TraceEvent,
 )
 
 
@@ -32,6 +35,8 @@ class AnalysisState(TypedDict):
     repository_url: str
     snapshot: RepositorySnapshot | None
     evidence: list[dict]
+    plan: list[str]
+    agent_trace: list[TraceEvent]
     engineering_review: dict | None
     recruiter_review: dict | None
     findings: list[dict]
@@ -45,6 +50,7 @@ class AnalysisState(TypedDict):
 def initialize_analysis(state: AnalysisState) -> dict:
     return {
         "status": "initializing",
+        "agent_trace": [],
         "snapshot": None,
         "evidence": [],
         "engineering_review": None,
@@ -87,15 +93,24 @@ def load_repository(state: AnalysisState) -> dict:
     }
 
 
-def analyze_evidence(state: AnalysisState) -> dict:
+def plan_analysis(state: AnalysisState) -> dict:
     snapshot = state["snapshot"]
     if snapshot is None:
         raise ValueError("Repository snapshot is required")
+    evidence = structure_evidence(snapshot)
+    return {"evidence": evidence, "plan": plan_checks(evidence)}
 
-    return {
-        "evidence": analyze_repository_evidence(snapshot),
-        "status": "evidence_analyzed",
-    }
+
+def next_check(state: AnalysisState) -> str:
+    return state["plan"][0] if state["plan"] else "engineering_review"
+
+
+def check_node(name: str):
+    def run(state: AnalysisState) -> dict:
+        facts = CHECKS[name](state["snapshot"])
+        return {"evidence": state["evidence"] + facts, "plan": state["plan"][1:]}
+
+    return run
 
 
 def engineering_review(state: AnalysisState) -> dict:
@@ -193,6 +208,9 @@ def calculate_repository_scores(
     )
 
     has_tests = _has_metric(evidence, "testing", "test_file")
+    for item in evidence:
+        if item.get("metric") == "nonempty_test_file_count" and item.get("value") == 0:
+            has_tests = False
     has_ci = _has_metric(evidence, "ci_cd", "configuration_file")
     has_dependencies = _has_metric(
         evidence,
@@ -205,6 +223,9 @@ def calculate_repository_scores(
         "configuration_file",
     )
     has_readme = _has_documentation(evidence, "README.md")
+    if any(item.get("metric") == "readme_nonempty" and item.get("value") is False
+           for item in evidence):
+        has_readme = False
     has_additional_docs = (
         _has_documentation(evidence, "CONTRIBUTING.md")
         or _has_documentation(evidence, "CHANGELOG.md")
@@ -220,7 +241,7 @@ def calculate_repository_scores(
             30,
             has_tests,
             "Test files were detected.",
-            "No test files were detected.",
+            "No nonempty test files were detected in the snapshot.",
         ),
         "ci_cd": (
             25,
@@ -253,7 +274,7 @@ def calculate_repository_scores(
             35,
             has_readme,
             "README.md was detected.",
-            "README.md was not detected.",
+            "A nonempty root README.md was not detected in the snapshot.",
         ),
         "additional_documentation": (
             15,
@@ -271,7 +292,7 @@ def calculate_repository_scores(
             15,
             has_tests,
             "Test files were detected.",
-            "No test files were detected.",
+            "No nonempty test files were detected in the snapshot.",
         ),
         "ci_cd_visibility": (
             10,
@@ -399,22 +420,49 @@ def build_analysis_report(state: AnalysisState) -> dict:
     }
 
 
+SKIP_REASONS = {
+    "readme": "No root README.md in snapshot",
+    "test_content": "No test files in snapshot",
+}
+
+
+def traced(name, node):
+    def run(state: AnalysisState) -> dict:
+        start = perf_counter()
+        update = node(state)
+        elapsed = round((perf_counter() - start) * 1000)
+        trace = [*state["agent_trace"], TraceEvent(
+            step=name, status="completed", duration_ms=elapsed,
+        )]
+        if name == "plan_analysis":
+            for step, reason in SKIP_REASONS.items():
+                if step not in update["plan"]:
+                    trace.append(TraceEvent(
+                        step=step, status="skipped", reason=reason, duration_ms=0,
+                    ))
+        if name == "build_analysis_report":
+            update["report"]["agent_trace"] = [event.model_dump() for event in trace]
+        return {**update, "agent_trace": trace}
+
+    return run
+
+
 def build_analysis_graph():
     graph = StateGraph(AnalysisState)
-
     graph.add_node("initialize_analysis", initialize_analysis)
-    graph.add_node("load_repository", load_repository)
-    graph.add_node("analyze_evidence", analyze_evidence)
-    graph.add_node("engineering_review", engineering_review)
-    graph.add_node("recruiter_review", recruiter_review)
-    graph.add_node("calculate_scores", calculate_scores)
-    graph.add_node("build_recommendations", build_recommendations)
-    graph.add_node("build_analysis_report", build_analysis_report)
+    for node in (
+        load_repository, plan_analysis, engineering_review, recruiter_review,
+        calculate_scores, build_recommendations, build_analysis_report,
+    ):
+        graph.add_node(node.__name__, traced(node.__name__, node))
+    for name in CHECKS:
+        graph.add_node(name, traced(name, check_node(name)))
 
     graph.add_edge(START, "initialize_analysis")
     graph.add_edge("initialize_analysis", "load_repository")
-    graph.add_edge("load_repository", "analyze_evidence")
-    graph.add_edge("analyze_evidence", "engineering_review")
+    graph.add_edge("load_repository", "plan_analysis")
+    for name in ("plan_analysis", *CHECKS):
+        graph.add_conditional_edges(name, next_check, [*CHECKS, "engineering_review"])
     graph.add_edge("engineering_review", "recruiter_review")
     graph.add_edge("recruiter_review", "calculate_scores")
     graph.add_edge("calculate_scores", "build_recommendations")

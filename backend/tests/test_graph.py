@@ -272,3 +272,39 @@ def test_readme_score_rationale_only_claims_readme_presence():
     assert "readme.md was detected" in rationale
     assert "comprehensive documentation" not in rationale
     assert "documentation quality was verified" not in rationale
+
+
+@pytest.mark.parametrize("readme,tests", [(False, False), (True, False), (False, True), (True, True)])
+def test_planned_checks_match_snapshot(readme, tests):
+    from backend.app.evidence_analyzer import analyze_repository_evidence
+    from backend.app.github_loader import RepositoryFile, RepositorySnapshot
+
+    files = [RepositoryFile("main.py", 1, "x")]
+    if readme:
+        files.append(RepositoryFile("README.md", 1, " "))
+    if tests:
+        files.append(RepositoryFile("test_app.py", 0, ""))
+    snapshot = RepositorySnapshot("owner", "repo", "main", files)
+    review = ReviewResult(summary="Review completed.", findings=[])
+    with (
+        patch("backend.app.graph.build_repository_snapshot", return_value=snapshot),
+        patch("backend.app.graph.review_engineering", return_value=review),
+        patch("backend.app.graph.review_recruiter", return_value=review),
+    ):
+        result = analysis_graph.invoke({"repository_url": "https://github.com/owner/repo"})
+
+    assert result["evidence"] == analyze_repository_evidence(snapshot)
+    metrics = [item["metric"] for item in result["evidence"]]
+    assert metrics.count("readme_nonempty") == int(readme)
+    assert metrics.count("nonempty_test_file_count") == int(tests)
+    assert result["report"]["engineering_scores"]["overall"] == 0
+    assert result["report"]["recruiter_scores"]["overall"] == 0
+
+    trace = result["report"]["agent_trace"]
+    steps = {event["step"]: event for event in trace}
+    assert len(trace) == len(steps) == 9
+    assert trace[-1]["step"] == "build_analysis_report"
+    for name, ran in (("readme", readme), ("test_content", tests)):
+        assert steps[name]["status"] == ("completed" if ran else "skipped")
+        assert bool(steps[name]["reason"]) == (not ran)
+    assert all(event["duration_ms"] >= 0 for event in trace)

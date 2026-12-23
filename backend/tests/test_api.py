@@ -52,6 +52,12 @@ def test_analyze_repository(monkeypatch):
     assert "recruiter_review" in report
     assert "engineering_scores" in report
     assert "recommendations" in report
+    skipped = {
+        event["step"] for event in report["agent_trace"]
+        if event["status"] == "skipped"
+    }
+    assert skipped == {"readme", "test_content"}
+    assert "print('hello')" not in response.text
 
 
 def test_analyze_invalid_repository(monkeypatch):
@@ -107,4 +113,3 @@ def test_analyze_github_http_error_returns_controlled_client_error(
 
     assert result.status_code == 502
     assert result.json()["detail"] == "GitHub API request failed"
-
