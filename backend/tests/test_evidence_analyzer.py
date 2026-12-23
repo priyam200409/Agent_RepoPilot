@@ -245,3 +245,16 @@ def test_language_extension_counts():
 
     assert counts[".py"] == 2
     assert counts[".ts"] == 1
+
+
+def test_support_files_do_not_earn_readme_test_or_ci_credit():
+    paths = [
+        "docs/README.md", "tests/notes.md", "tests/conftest.py",
+        "tests/__init__.py", "test_data.json", ".github/workflows/notes.md",
+        ".github/workflows/examples/demo.yml", ".circleci/README.md",
+    ]
+    evidence = get_evidence(make_snapshot([(path, "example") for path in paths]))
+    assert not any(
+        item["metric"] in {"test_file", "documentation_file", "configuration_file"}
+        for item in evidence
+    )

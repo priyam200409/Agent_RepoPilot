@@ -79,7 +79,13 @@ README_MARKERS = {
 def analyze_repository_evidence(
     snapshot: RepositorySnapshot,
 ) -> list[dict]:
-    """Extract deterministic, observable facts from a repository snapshot."""
+    evidence = structure_evidence(snapshot)
+    for step in plan_checks(evidence):
+        evidence.extend(CHECKS[step](snapshot))
+    return evidence
+
+
+def structure_evidence(snapshot: RepositorySnapshot) -> list[dict]:
     paths = [PurePosixPath(file.path) for file in snapshot.files]
 
     evidence = [
@@ -96,7 +102,6 @@ def analyze_repository_evidence(
     ]
 
     evidence.extend(_documentation_evidence(paths))
-    evidence.extend(_readme_evidence(snapshot))
     evidence.extend(_dependency_evidence(paths))
     evidence.extend(_testing_evidence(paths))
     evidence.extend(_ci_evidence(paths))
@@ -110,7 +115,7 @@ def _documentation_evidence(
     paths: list[PurePosixPath],
 ) -> list[dict]:
     """Detect documentation filenames case-insensitively."""
-    names = {path.name.lower() for path in paths}
+    names = {path.as_posix().lower() for path in paths}
 
     return [
         {
@@ -197,6 +202,13 @@ def _dependency_evidence(
 
 def _is_test_file(path: PurePosixPath) -> bool:
     """Recognize common Python, JavaScript, and TypeScript test patterns."""
+    if path.suffix.lower() not in {
+        ".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".java", ".kt",
+        ".rs", ".cpp", ".c", ".cs", ".php", ".rb", ".swift",
+    }:
+        return False
+    if path.name.lower() in {"__init__.py", "conftest.py"}:
+        return False
     if any(
         part.lower() in TEST_MARKERS
         for part in path.parts[:-1]
@@ -207,7 +219,7 @@ def _is_test_file(path: PurePosixPath) -> bool:
 
     return (
         filename.startswith("test_")
-        or filename.endswith("_test.py")
+        or filename.endswith(("_test.py", "_test.go"))
         or filename.endswith(TEST_FILE_SUFFIXES)
     )
 
@@ -234,15 +246,15 @@ def _testing_evidence(
 def _ci_evidence(
     paths: list[PurePosixPath],
 ) -> list[dict]:
-    path_strings = {path.as_posix() for path in paths}
-
-    found = [
-        path
-        for path in path_strings
-        if path.startswith(".github/workflows/")
-        or path == ".gitlab-ci.yml"
-        or path.startswith(".circleci/")
-    ]
+    found = {
+        path.as_posix()
+        for path in paths
+        if path.as_posix() in {".gitlab-ci.yml", ".circleci/config.yml"}
+        or (
+            path.parent == PurePosixPath(".github/workflows")
+            and path.suffix in {".yaml", ".yml"}
+        )
+    }
 
     return [
         {
@@ -292,3 +304,24 @@ def _language_evidence(
         }
         for extension, count in sorted(extensions.items())
     ]
+
+
+def _test_content_evidence(snapshot: RepositorySnapshot) -> list[dict]:
+    count = sum(
+        1 for file in snapshot.files
+        if _is_test_file(PurePosixPath(file.path)) and file.content.strip()
+    )
+    return [{"category": "testing", "metric": "nonempty_test_file_count", "value": count}]
+
+
+CHECKS = {"readme": _readme_evidence, "test_content": _test_content_evidence}
+
+
+def plan_checks(evidence: list[dict]) -> list[str]:
+    steps = []
+    if any(item["metric"] == "documentation_file" and item["value"] == "README.md"
+           for item in evidence):
+        steps.append("readme")
+    if any(item["metric"] == "test_file" for item in evidence):
+        steps.append("test_content")
+    return steps
