@@ -87,6 +87,11 @@ def load_repository(state: AnalysisState) -> dict:
     except ValueError as exc:
         raise RepositoryLoadError(str(exc)) from exc
 
+    if not snapshot.files:
+        raise RepositoryLoadError(
+            "No supported files were available for analysis in this repository."
+        )
+
     return {
         "snapshot": snapshot,
         "status": "repository_loaded",

@@ -114,3 +114,22 @@ def test_analyze_github_http_error_returns_controlled_client_error(
 
     assert result.status_code == 502
     assert result.json()["detail"] == "GitHub API request failed"
+
+
+def test_empty_snapshot_stops_before_ai_review():
+    from backend.app.github_loader import RepositorySnapshot
+
+    snapshot = RepositorySnapshot("demo", "empty", "main", [], {"unsupported": 2})
+    with (
+        patch("backend.app.graph.build_repository_snapshot", return_value=snapshot),
+        patch("backend.app.graph.review_engineering") as engineering,
+        patch("backend.app.graph.review_recruiter") as recruiter,
+    ):
+        response = client.post(
+            "/api/analyze", json={"repository_url": "https://github.com/demo/empty"}
+        )
+
+    assert response.status_code == 400
+    assert "No supported files" in response.json()["detail"]
+    engineering.assert_not_called()
+    recruiter.assert_not_called()
