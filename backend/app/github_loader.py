@@ -277,18 +277,41 @@ def is_text_file(file_path: str) -> bool:
     return path.suffix.lower() in TEXT_EXTENSIONS
 
 
+EXCLUDED_DIRS = {
+    ".git", ".venv", "venv", "node_modules", "dist", "build", "__pycache__",
+    ".next", ".pytest_cache", "coverage",
+}
+
+
+def is_env_file(name: str) -> bool:
+    return name == ".env" or name.startswith(".env.")
+
+
+def skip_reason(file: dict) -> str | None:
+    if not isinstance(file, dict) or not isinstance(file.get("path"), str):
+        return "invalid"
+    path = file["path"]
+    size = file.get("size")
+    if type(size) is not int or size < 0 or not path or chr(92) in path:
+        return "invalid"
+    *dirs, name = path.lower().split("/")
+    if any(part in {"", ".", ".."} for part in [*dirs, name]):
+        return "invalid"
+    if file.get("mode") == "120000":
+        return "symlink"
+    if EXCLUDED_DIRS.intersection(dirs) or name.endswith((".min.js", ".min.css")):
+        return "generated"
+    if is_env_file(name) or name in {"credentials.json", "secrets.json", "secrets.yaml", "secrets.yml"}:
+        return "sensitive"
+    if size > MAX_FILE_SIZE:
+        return "oversized"
+    if not is_text_file(path):
+        return "unsupported"
+    return None
+
+
 def filter_analyzable_files(files: list[dict]) -> list[dict]:
-    """Keep supported text files within the per-file size limit."""
-    return [
-        file
-        for file in files
-        if isinstance(file, dict)
-        and isinstance(file.get("path"), str)
-        and isinstance(file.get("size"), int)
-        and not isinstance(file.get("size"), bool)
-        and 0 <= file["size"] <= MAX_FILE_SIZE
-        and is_text_file(file["path"])
-    ]
+    return [file for file in files if skip_reason(file) is None]
 
 
 def fetch_file_content(

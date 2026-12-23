@@ -363,3 +363,19 @@ def test_public_repository_metadata(monkeypatch):
         "private": False, "visibility": "public",
     }))
     assert loader.fetch_repository_metadata("demo", "repo")["repository"] == "repo"
+
+
+@pytest.mark.parametrize("path,reason", [
+    ("src/node_modules/x/main.js", "generated"),
+    ("DIST/main.js", "generated"),
+    ("src/.env.production.json", "sensitive"),
+    ("credentials.json", "sensitive"),
+    ("../outside.py", "invalid"),
+    ("src/building/app.py", None),
+])
+def test_file_filter_reasons(path, reason):
+    assert loader.skip_reason({"path": path, "size": 5}) == reason
+
+
+def test_symlinks_are_never_download_candidates():
+    assert not filter_analyzable_files([{"path": "link.py", "mode": "120000", "size": 5}])
