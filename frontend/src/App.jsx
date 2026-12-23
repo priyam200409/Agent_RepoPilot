@@ -14,6 +14,38 @@ const navigation = [
 
 ]
 
+const stepLabels = {
+  load_repository: 'Load repository',
+  plan_analysis: 'Inspect structure and plan checks',
+  readme: 'Inspect root README',
+  test_content: 'Check for nonempty test files',
+  engineering_review: 'Engineering review',
+  recruiter_review: 'Recruiter review',
+  calculate_scores: 'Calculate scores',
+  build_recommendations: 'Prioritize recommendations',
+  build_analysis_report: 'Validate report',
+}
+
+function AgentTrace({ events }) {
+  if (!Array.isArray(events) || !events.length) return null
+  const skipped = events.filter(event => event.status === 'skipped').length
+  return (
+    <details className="agent-trace">
+      <summary>Analysis trace · {events.length - skipped} completed · {skipped} skipped</summary>
+      <ol>
+        {events.map(({ step, status, duration_ms, reason }) => (
+          <li key={step}>
+            <span>{stepLabels[step] ?? step}</span>
+            <span className={status}>
+              {status === 'skipped' ? `Skipped · ${reason}` : `Completed · ${duration_ms} ms`}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  )
+}
+
 function Icon({ children }) {
 
   return <span className="nav-icon" aria-hidden="true">{children}</span>
@@ -670,6 +702,7 @@ function App() {
                 </div>
 
                 <p className="repository-url">{report.repository_url}</p>
+                <AgentTrace events={report.agent_trace} />
 
               </section>
 
@@ -679,7 +712,7 @@ function App() {
 
                   <div>
 
-                    <div className="section-kicker">ENGINEERING REVIEW</div>
+                    <div className="section-kicker">BOTH REVIEWS</div>
 
                     <h2>Key findings <span className="count-badge">{findings.length}</span></h2>
 

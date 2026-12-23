@@ -2573,3 +2573,34 @@
     font-size: 10px;
   }
 }
+
+.agent-trace {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+}
+
+.agent-trace summary {
+  padding-top: 14px;
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.agent-trace ol {
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.agent-trace li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 9px 0;
+  color: var(--text);
+}
+
+.agent-trace li + li { border-top: 1px solid var(--border); }
+.agent-trace .completed { color: var(--green); }
+.agent-trace .skipped { color: var(--muted); }
