@@ -26,6 +26,38 @@ const stepLabels = {
   build_analysis_report: 'Validate report',
 }
 
+const skipLabels = {
+  generated: 'Generated files and excluded folders',
+  sensitive: 'Potentially sensitive filenames',
+  oversized: 'Above the file size limit',
+  unsupported: 'Unsupported file type',
+  symlink: 'Symbolic links',
+  invalid: 'Invalid path or metadata',
+  budget: 'Total content limit reached',
+}
+
+function InspectionScope({ scope }) {
+  if (!scope) return null
+  const reasons = Object.entries(scope.skipped)
+  const total = reasons.reduce((sum, [, count]) => sum + count, scope.inspected)
+  return (
+    <details className="agent-trace">
+      <summary>Files inspected · {scope.inspected} of {total}</summary>
+      <p>Scores reflect the inspected snapshot. Repository code and tests were not run.</p>
+      {reasons.length > 0 && (
+        <ul>
+          {reasons.map(([reason, count]) => (
+            <li key={reason}>
+              <span>{skipLabels[reason] ?? reason}</span>
+              <span className="skipped">{count} skipped</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  )
+}
+
 function AgentTrace({ events }) {
   if (!Array.isArray(events) || !events.length) return null
   const skipped = events.filter(event => event.status === 'skipped').length
@@ -702,6 +734,7 @@ function App() {
                 </div>
 
                 <p className="repository-url">{report.repository_url}</p>
+                <InspectionScope scope={report.inspection_scope} />
                 <AgentTrace events={report.agent_trace} />
 
               </section>
