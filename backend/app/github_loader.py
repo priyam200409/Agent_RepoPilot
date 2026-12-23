@@ -1,6 +1,7 @@
 import base64
 import binascii
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from urllib.parse import quote, urlparse
 
@@ -41,6 +42,7 @@ class RepositorySnapshot:
     repository: str
     default_branch: str
     files: list[RepositoryFile]
+    skipped: dict[str, int] = field(default_factory=dict)
 
 
 def get_bounded_response(
@@ -292,7 +294,7 @@ def skip_reason(file: dict) -> str | None:
         return "invalid"
     path = file["path"]
     size = file.get("size")
-    if type(size) is not int or size < 0 or not path or chr(92) in path:
+    if type(size) is not int or size < 0 or not path or "\\" in path:
         return "invalid"
     *dirs, name = path.lower().split("/")
     if any(part in {"", ".", ".."} for part in [*dirs, name]):
@@ -391,15 +393,20 @@ def build_repository_snapshot(repository_url: str) -> RepositorySnapshot:
         metadata["default_branch"],
     )
 
-    selected_files = filter_analyzable_files(tree)
+    skipped = Counter()
     files: list[RepositoryFile] = []
     total_content_size = 0
 
-    for file in selected_files:
+    for file in tree:
+        reason = skip_reason(file)
+        if reason:
+            skipped[reason] += 1
+            continue
         remaining_size = MAX_TOTAL_CONTENT_SIZE - total_content_size
 
         if remaining_size <= 0:
-            break
+            skipped["budget"] += 1
+            continue
 
         content = fetch_file_content(
             metadata["owner"],
@@ -430,4 +437,5 @@ def build_repository_snapshot(repository_url: str) -> RepositorySnapshot:
         repository=metadata["repository"],
         default_branch=metadata["default_branch"],
         files=files,
+        skipped=dict(skipped),
     )

@@ -393,6 +393,10 @@ def build_analysis_report(state: AnalysisState) -> dict:
     report = AnalysisReport(
         repository_url=state["repository_url"],
         repository_name=snapshot.repository,
+        inspection_scope={
+            "inspected": len(snapshot.files),
+            "skipped": getattr(snapshot, "skipped", {}),
+        },
         engineering_review=ReviewResult.model_validate(
             state["engineering_review"]
         ),

@@ -47,6 +47,7 @@ def test_analyze_repository(monkeypatch):
     assert response.status_code == 200
     report = response.json()
     assert report["status"] == "completed"
+    assert report["inspection_scope"] == {"inspected": 1, "skipped": {}}
     assert report["repository_name"] == "test-repo"
     assert "engineering_review" in report
     assert "recruiter_review" in report

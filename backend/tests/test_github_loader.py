@@ -379,3 +379,23 @@ def test_file_filter_reasons(path, reason):
 
 def test_symlinks_are_never_download_candidates():
     assert not filter_analyzable_files([{"path": "link.py", "mode": "120000", "size": 5}])
+
+
+def test_snapshot_counts_skips_before_fetch(monkeypatch):
+    files = ["main.py", "dist/app.js", ".env", "logo.png", "other.py"]
+    monkeypatch.setattr(loader, "MAX_TOTAL_CONTENT_SIZE", 1)
+    monkeypatch.setattr(loader, "fetch_repository_metadata", lambda *_: {
+        "owner": "demo", "repository": "repo", "default_branch": "main",
+    })
+    monkeypatch.setattr(loader, "fetch_repository_tree", lambda *_: [
+        {"path": path, "size": 1} for path in files
+    ])
+
+    def fetch(owner, repo, path):
+        assert path == "main.py"
+        return "a"
+
+    monkeypatch.setattr(loader, "fetch_file_content", fetch)
+    snapshot = loader.build_repository_snapshot("https://github.com/demo/repo")
+    assert len(snapshot.files) == 1
+    assert snapshot.skipped == {"generated": 1, "sensitive": 1, "unsupported": 1, "budget": 1}

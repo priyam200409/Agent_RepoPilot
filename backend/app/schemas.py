@@ -108,7 +108,21 @@ class TraceEvent(ContractModel):
     reason: Literal["No root README.md in snapshot", "No test files in snapshot"] | None = None
 
 
+class InspectionScope(ContractModel):
+    inspected: int = Field(ge=0)
+    skipped: dict[Literal[
+        "invalid", "generated", "sensitive", "oversized", "unsupported", "symlink", "budget"
+    ], int]
+
+    @model_validator(mode="after")
+    def validate_counts(self):
+        if any(count < 1 for count in self.skipped.values()):
+            raise ValueError("Skip counts must be positive")
+        return self
+
+
 class AnalysisReport(ContractModel):
+    inspection_scope: InspectionScope | None = None
     agent_trace: list[TraceEvent] = Field(default_factory=list)
     repository_url: str = Field(min_length=1)
     repository_name: str = Field(min_length=1)
