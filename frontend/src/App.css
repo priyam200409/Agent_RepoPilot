@@ -1078,7 +1078,7 @@
 
   display: grid;
 
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 
   gap: 12px;
 
@@ -2605,3 +2605,14 @@
 .agent-trace li + li { border-top: 1px solid var(--border); }
 .agent-trace .completed { color: var(--green); }
 .agent-trace .skipped { color: var(--muted); }
+
+.score-note {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+@media (max-width: 1200px) {
+  .score-grid .score-card:first-child { grid-column: 1 / -1; }
+}

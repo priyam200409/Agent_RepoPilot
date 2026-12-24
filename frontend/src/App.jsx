@@ -17,6 +17,8 @@ const navigation = [
 const stepLabels = {
   load_repository: 'Load repository',
   plan_analysis: 'Inspect structure and plan checks',
+  python_metrics: 'Parse Python structure',
+  hygiene: 'Check repository hygiene',
   readme: 'Inspect root README',
   test_content: 'Check for nonempty test files',
   engineering_review: 'Engineering review',
@@ -82,6 +84,51 @@ function Icon({ children }) {
 
   return <span className="nav-icon" aria-hidden="true">{children}</span>
 
+}
+
+function ScoreDetails({ report }) {
+  const metrics = report.evidence?.find(item => item.metric === 'python_ast')?.value
+  const groups = [
+    ['Engineering', report.engineering_scores],
+    ['Recruiter readiness', report.recruiter_scores],
+    ['Testing practices', report.testing_scores],
+    ['Security hygiene', report.security_scores],
+  ]
+  return (
+    <section className="section-block report-meta">
+      <div className="section-kicker">HOW YOUR SCORES WORK</div>
+      <p className="score-note">
+        Overall is the rounded average of engineering and recruiter readiness.
+        Testing and hygiene are separate checklists. They measure visible signals,
+        not test coverage or a guarantee of security.
+      </p>
+      {groups.map(([name, scores]) => scores?.components && (
+        <details className="agent-trace" key={name}>
+          <summary>{name} · {scores.overall}/100</summary>
+          <ul>
+            {Object.entries(scores.components).map(([key, item]) => (
+              <li key={key}>
+                <span className={item.score ? 'completed' : 'skipped'}>
+                  {key.replaceAll('_', ' ')}
+                </span>
+                <span>{item.rationale}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ))}
+      {metrics && (
+        <details className="agent-trace">
+          <summary>Python structure · {metrics.unavailable ? 'Unavailable' : metrics.parsed + ' parsed'}</summary>
+          <p className="score-note">
+            {metrics.unavailable
+              ? 'The parser could not finish. No code metrics were inferred.'
+              : `${metrics.unparsed} unparsed · Functions: ${metrics.functions} · ${metrics.over_50_lines} over 50 lines · ${metrics.bare_except} bare except clauses`}
+          </p>
+        </details>
+      )}
+    </section>
+  )
 }
 
 function ScoreCard({ label, score, description }) {
@@ -671,7 +718,7 @@ function App() {
 
                 score={engineeringScore}
 
-                description="Technical quality"
+                description="Engineering signals"
 
               />
 
@@ -687,11 +734,16 @@ function App() {
 
               <ScoreCard
 
-                label="Security"
+                label="Security hygiene"
 
-                score={undefined}
+                score={report?.security_scores?.overall}
 
-                description="Not separately scored yet"
+                description="Static indicators"
+              />
+              <ScoreCard
+                label="Testing"
+                score={report?.testing_scores?.overall}
+                description="Visible practices"
 
               />
 
@@ -738,6 +790,7 @@ function App() {
                 <AgentTrace events={report.agent_trace} />
 
               </section>
+              <ScoreDetails report={report} />
 
               <section className="section-block">
 
