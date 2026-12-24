@@ -1,4 +1,5 @@
 
+import re
 from pathlib import PurePosixPath
 
 from backend.app.github_loader import RepositorySnapshot
@@ -315,11 +316,32 @@ def _test_content_evidence(snapshot: RepositorySnapshot) -> list[dict]:
     return [{"category": "testing", "metric": "nonempty_test_file_count", "value": count}]
 
 
-CHECKS = {"python_metrics": python_evidence, "readme": _readme_evidence, "test_content": _test_content_evidence}
+_LITERAL = re.compile(
+    r"""(?i)^\s*(?:(?:export|const|let|var)\s+)?["']?(?:api[_-]?key|password|access_token|secret_key)["']?\s*[:=]\s*["']([a-z0-9_./+=-]{12,})["']"""
+)
+
+
+def _hygiene_evidence(snapshot):
+    flagged = 0
+    for file in snapshot.files:
+        if file.path.lower().endswith((".md", ".txt")):
+            continue
+        for line in file.content.splitlines():
+            match = _LITERAL.match(line)
+            if match and not match[1].lower().startswith(("example", "placeholder", "your_", "dummy")):
+                flagged += 1
+                break
+    return [{
+        "category": "security", "metric": "static_hygiene",
+        "value": {**getattr(snapshot, "hygiene", {}), "possible_literal_files": flagged},
+    }]
+
+
+CHECKS = {"hygiene": _hygiene_evidence, "python_metrics": python_evidence, "readme": _readme_evidence, "test_content": _test_content_evidence}
 
 
 def plan_checks(evidence: list[dict]) -> list[str]:
-    steps = []
+    steps = ["hygiene"]
     if any(item["metric"] == "file_extension_count" and item["value"]["extension"] == ".py"
            for item in evidence):
         steps.append("python_metrics")

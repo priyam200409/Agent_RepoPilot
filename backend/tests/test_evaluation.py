@@ -224,3 +224,14 @@ def test_test_file_detection_is_case_insensitive_for_supported_patterns():
         "tests/Test_API.PY",
         "src/App.TEST.JS",
     }
+
+
+def test_sensitive_assignment_never_reaches_evidence():
+    snapshot = make_evaluation_snapshot([
+        ("settings.py", 'API_KEY = "synthetic_value_12345"'),
+        ("demo.js", 'const password = "placeholder_secret"'),
+    ])
+    evidence = analyze_repository_evidence(snapshot)
+    assert "synthetic_value" not in str(evidence)
+    hygiene = next(i["value"] for i in evidence if i["metric"] == "static_hygiene")
+    assert hygiene["possible_literal_files"] == 1

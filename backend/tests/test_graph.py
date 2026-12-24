@@ -302,7 +302,8 @@ def test_planned_checks_match_snapshot(readme, tests):
 
     trace = result["report"]["agent_trace"]
     steps = {event["step"]: event for event in trace}
-    assert len(trace) == len(steps) == 10
+    assert len(trace) == len(steps) == 11
+    assert steps["hygiene"]["status"] == "completed"
     assert steps["python_metrics"]["status"] == "completed"
     assert trace[-1]["step"] == "build_analysis_report"
     for name, ran in (("readme", readme), ("test_content", tests)):

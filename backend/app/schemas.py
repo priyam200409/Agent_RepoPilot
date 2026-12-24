@@ -99,7 +99,7 @@ def _evidence_key(reference: EvidenceReference) -> tuple[str, str, str]:
 
 class TraceEvent(ContractModel):
     step: Literal[
-        "load_repository", "plan_analysis", "python_metrics", "readme", "test_content",
+        "load_repository", "plan_analysis", "hygiene", "python_metrics", "readme", "test_content",
         "engineering_review", "recruiter_review", "calculate_scores",
         "build_recommendations", "build_analysis_report",
     ]
