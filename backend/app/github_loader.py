@@ -43,6 +43,7 @@ class RepositorySnapshot:
     default_branch: str
     files: list[RepositoryFile]
     skipped: dict[str, int] = field(default_factory=dict)
+    hygiene: dict[str, bool] = field(default_factory=dict)
 
 
 def get_bounded_response(
@@ -289,6 +290,27 @@ def is_env_file(name: str) -> bool:
     return name == ".env" or name.startswith(".env.")
 
 
+def hygiene_signals(tree: list[dict]) -> dict[str, bool]:
+    """Inspect names in the bounded tree without opening excluded files."""
+    paths = {
+        f["path"].lower() for f in tree
+        if isinstance(f.get("path"), str) and f.get("mode") != "120000"
+    }
+    names = {PurePosixPath(path).name for path in paths}
+    return {
+        "root_gitignore": ".gitignore" in paths,
+        "security_policy": bool(paths & {"security.md", ".github/security.md", "docs/security.md"}),
+        "dependency_lock": bool(names & {
+            "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "requirements.lock",
+            "poetry.lock", "uv.lock", "cargo.lock", "go.sum",
+        }),
+        "tracked_env": any(
+            is_env_file(name) and name not in {".env.example", ".env.sample", ".env.template"}
+            for name in names
+        ),
+    }
+
+
 def skip_reason(file: dict) -> str | None:
     if not isinstance(file, dict) or not isinstance(file.get("path"), str):
         return "invalid"
@@ -438,4 +460,5 @@ def build_repository_snapshot(repository_url: str) -> RepositorySnapshot:
         default_branch=metadata["default_branch"],
         files=files,
         skipped=dict(skipped),
+        hygiene=hygiene_signals(tree),
     )

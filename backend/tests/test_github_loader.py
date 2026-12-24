@@ -399,3 +399,12 @@ def test_snapshot_counts_skips_before_fetch(monkeypatch):
     snapshot = loader.build_repository_snapshot("https://github.com/demo/repo")
     assert len(snapshot.files) == 1
     assert snapshot.skipped == {"generated": 1, "sensitive": 1, "unsupported": 1, "budget": 1}
+
+
+def test_hygiene_metadata_uses_only_boolean_indicators():
+    tree = [{"path": p} for p in (".env.example", ".gitignore", ".github/SECURITY.md", "web/yarn.lock")]
+    assert loader.hygiene_signals(tree) == {
+        "tracked_env": False, "root_gitignore": True,
+        "security_policy": True, "dependency_lock": True,
+    }
+    assert loader.hygiene_signals([{"path": "backend/.env.local"}])["tracked_env"]
