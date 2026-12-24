@@ -282,9 +282,19 @@ def calculate_repository_scores(
         ),
     })
 
+    sections = {
+        e["value"]["section"] for e in evidence
+        if e["category"] == "documentation" and e["metric"] == "readme_section_marker"
+        and e["value"]["detected"] is True
+    }
     engineering = _build_review_scores({
+        "test_automation": (
+            15, has_tests and bool(setup.get("ci_command_marker")),
+            "Test files and a CI test command marker were detected.",
+            "Test files and a CI test command were not both observed.",
+        ),
         "testing": (
-            30,
+            15,
             has_tests,
             "Test files were detected.",
             "No nonempty test files were detected in the snapshot.",
@@ -317,10 +327,18 @@ def calculate_repository_scores(
 
     recruiter = _build_review_scores({
         "readme": (
-            35,
+            15,
             has_readme,
             "README.md was detected.",
             "A nonempty root README.md was not detected in the snapshot.",
+        ),
+        "installation": (
+            10, has_readme and "installation" in sections,
+            "Setup heading detected.", "No recognized setup heading in the README sample.",
+        ),
+        "usage": (
+            10, has_readme and "usage" in sections,
+            "Usage heading detected.", "No recognized usage heading in the README sample.",
         ),
         "additional_documentation": (
             15,

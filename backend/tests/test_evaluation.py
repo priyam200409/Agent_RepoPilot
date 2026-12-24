@@ -85,8 +85,11 @@ def test_evaluation_scores_are_reproducible():
     second = calculate_repository_scores(evidence)
 
     assert first == second
-    assert first["engineering"].overall == 100
-    assert first["recruiter"].overall == 85
+    assert first["engineering"].overall == 85
+    assert first["engineering"].components["test_automation"].score == 0
+    assert first["recruiter"].overall == 65
+    assert first["recruiter"].components["usage"].score == 0
+    assert first["testing"].overall == 40
 
 
 def test_evaluation_scores_do_not_assume_missing_signals_exist():

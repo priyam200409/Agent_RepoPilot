@@ -78,8 +78,8 @@ def test_analysis_graph_runs_both_reviewers_and_scores(monkeypatch):
 
     scores = result["scores"]
     assert scores["engineering"]["overall"] == 0
-    assert scores["recruiter"]["overall"] == 35
-    assert scores["recruiter"]["components"]["readme"]["score"] == 35
+    assert scores["recruiter"]["overall"] == 15
+    assert scores["recruiter"]["components"]["readme"]["score"] == 15
 
 
 def test_repository_scores_award_all_available_points():
@@ -121,6 +121,12 @@ def test_repository_scores_award_all_available_points():
         },
     ]
 
+    evidence.append({"category": "testing", "metric": "test_setup", "value": {"ci_command_marker": True}})
+    evidence.extend(
+        {"category": "documentation", "metric": "readme_section_marker",
+         "value": {"section": section, "detected": True}}
+        for section in ("installation", "usage")
+    )
     scores = calculate_repository_scores(evidence)
 
     assert scores["engineering"].overall == 100
@@ -163,14 +169,14 @@ def test_repository_scores_award_only_supported_criteria():
     scores = calculate_repository_scores(evidence)
 
     assert scores["engineering"].overall == 10
-    assert scores["recruiter"].overall == 45
+    assert scores["recruiter"].overall == 25
     assert (
         scores["engineering"]
         .components["repository_organization"]
         .score
         == 10
     )
-    assert scores["recruiter"].components["readme"].score == 35
+    assert scores["recruiter"].components["readme"].score == 15
 
 
 def test_recommendations_prioritize_high_severity_findings():
