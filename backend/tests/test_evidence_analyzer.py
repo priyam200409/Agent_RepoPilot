@@ -258,3 +258,16 @@ def test_support_files_do_not_earn_readme_test_or_ci_credit():
         item["metric"] in {"test_file", "documentation_file", "configuration_file"}
         for item in evidence
     )
+
+
+def test_python_metrics_parse_without_running_code():
+    from backend.app.python_metrics import python_evidence
+
+    snapshot = make_snapshot([
+        ("app.py", "raise RuntimeError('never run')\nasync def f():\n try: pass\n except: pass"),
+        ("bad.py", "def ("),
+        ("other.js", "not Python"),
+    ])
+    assert python_evidence(snapshot)[0]["value"] == {
+        "parsed": 1, "unparsed": 1, "functions": 1, "over_50_lines": 0, "bare_except": 1,
+    }
