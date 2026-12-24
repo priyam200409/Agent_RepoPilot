@@ -52,6 +52,8 @@ def test_analyze_repository(monkeypatch):
     assert "engineering_review" in report
     assert "recruiter_review" in report
     assert "engineering_scores" in report
+    assert report["testing_scores"]["overall"] == 0
+    assert "components" in report["security_scores"]
     assert "recommendations" in report
     skipped = {
         event["step"] for event in report["agent_trace"]

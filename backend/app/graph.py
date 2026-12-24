@@ -241,6 +241,47 @@ def calculate_repository_scores(
         and file_count >= 5
     )
 
+    facts = {(e["category"], e["metric"]): e["value"] for e in evidence}
+    setup = facts.get(("testing", "test_setup"), {})
+    hygiene = facts.get(("security", "static_hygiene"), {})
+    testing = _build_review_scores({
+        "nonempty_test_files": (
+            40, has_tests and facts.get(("testing", "nonempty_test_file_count"), 0) > 0,
+            "Nonempty test candidates detected.", "No nonempty test candidates observed.",
+        ),
+        "configuration": (
+            25, bool(setup.get("config") or setup.get("package_script")),
+            "Test configuration or script detected.", "No supported test setup detected.",
+        ),
+        "ci_test_command": (
+            35, bool(setup.get("ci_command_marker")),
+            "Test command marker detected in CI.", "No supported test command detected in CI.",
+        ),
+    })
+    security = _build_review_scores({
+        "ignore_file": (
+            20, hygiene.get("root_gitignore") is True,
+            "Root .gitignore detected.", "No root .gitignore observed.",
+        ),
+        "reporting_policy": (
+            20, hygiene.get("security_policy") is True,
+            "SECURITY.md detected.", "No security policy file observed.",
+        ),
+        "dependency_lock": (
+            20, hygiene.get("dependency_lock") is True,
+            "Lockfile detected.", "No recognized lockfile observed.",
+        ),
+        "environment_files": (
+            20, hygiene.get("tracked_env") is False,
+            "No non-template .env filenames observed.", "Check tracked environment filenames.",
+        ),
+        "literal_check": (
+            20, hygiene.get("possible_literal_files") == 0,
+            "No matching literal assignments in checked files.",
+            "Review possible credential assignments or missing scan data.",
+        ),
+    })
+
     engineering = _build_review_scores({
         "testing": (
             30,
@@ -314,6 +355,8 @@ def calculate_repository_scores(
     })
 
     return {
+        "security": security,
+        "testing": testing,
         "engineering": engineering,
         "recruiter": recruiter,
     }
@@ -408,6 +451,8 @@ def build_analysis_report(state: AnalysisState) -> dict:
         recruiter_review=ReviewResult.model_validate(
             state["recruiter_review"]
         ),
+        security_scores=scores["security"],
+        testing_scores=scores["testing"],
         engineering_scores=engineering_scores,
         recruiter_scores=recruiter_scores,
         overall_score=(

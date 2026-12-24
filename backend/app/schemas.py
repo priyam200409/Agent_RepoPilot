@@ -128,6 +128,8 @@ class AnalysisReport(ContractModel):
     repository_name: str = Field(min_length=1)
     engineering_review: ReviewResult
     recruiter_review: ReviewResult
+    security_scores: ReviewScores | None = None
+    testing_scores: ReviewScores | None = None
     engineering_scores: ReviewScores
     recruiter_scores: ReviewScores
     overall_score: int = Field(ge=0, le=100)

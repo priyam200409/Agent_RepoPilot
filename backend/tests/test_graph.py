@@ -310,3 +310,13 @@ def test_planned_checks_match_snapshot(readme, tests):
         assert steps[name]["status"] == ("completed" if ran else "skipped")
         assert bool(steps[name]["reason"]) == (not ran)
     assert all(event["duration_ms"] >= 0 for event in trace)
+
+
+def test_hygiene_score_is_limited_to_observed_checks():
+    facts = {"root_gitignore": True, "tracked_env": True, "dependency_lock": True,
+             "security_policy": True, "possible_literal_files": 1}
+    evidence = [{"category": "security", "metric": "static_hygiene", "value": facts}]
+    assert calculate_repository_scores(evidence)["security"].overall == 60
+    facts.update(tracked_env=False, possible_literal_files=0)
+    assert calculate_repository_scores(evidence)["security"].overall == 100
+    assert calculate_repository_scores([])["security"].overall == 0
