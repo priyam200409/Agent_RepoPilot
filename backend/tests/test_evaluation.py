@@ -238,3 +238,38 @@ def test_sensitive_assignment_never_reaches_evidence():
     assert "synthetic_value" not in str(evidence)
     hygiene = next(i["value"] for i in evidence if i["metric"] == "static_hygiene")
     assert hygiene["possible_literal_files"] == 1
+
+
+def test_adding_setup_and_usage_changes_only_documentation_credit():
+    def scores(content):
+        evidence = analyze_repository_evidence(make_evaluation_snapshot([("README.md", content)]))
+        return calculate_repository_scores(evidence)
+
+    before = scores("# Project")
+    after = scores("# Project\n## Installation\nRun npm ci\n## Usage\nRun npm start")
+    assert after["recruiter"].overall - before["recruiter"].overall == 20
+    assert all(before[key] == after[key] for key in ("security", "testing", "engineering"))
+
+
+def test_test_automation_requires_evidence_of_commands():
+    files = [("tests/api.test.js", "test('returns a result', check)"), ("jest.config.js", "export default {}")]
+    for command, expected in [("echo 'pytest'", 65), ("npm test", 100)]:
+        snapshot = make_evaluation_snapshot(files + [(".github/workflows/test.yml", "- run: " + command)])
+        evidence = analyze_repository_evidence(snapshot)
+        assert calculate_repository_scores(evidence)["testing"].overall == expected
+        assert all(item["metric"] != "coverage" for item in evidence)
+
+
+def test_python_check_timeout_returns_no_guessed_metrics(monkeypatch):
+    import subprocess
+    from backend.app import python_metrics
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired("parser", 4)
+
+    monkeypatch.setattr(python_metrics.subprocess, "run", timeout)
+    snapshot = make_evaluation_snapshot([("app.py", "pass")])
+    facts = analyze_repository_evidence(snapshot)
+    assert next(f["value"] for f in facts if f["metric"] == "python_ast") == {
+        "unavailable": True, "unparsed": 1,
+    }
