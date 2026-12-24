@@ -2,6 +2,7 @@
 from pathlib import PurePosixPath
 
 from backend.app.github_loader import RepositorySnapshot
+from backend.app.python_metrics import python_evidence
 
 
 DEPENDENCY_FILES = {
@@ -314,11 +315,14 @@ def _test_content_evidence(snapshot: RepositorySnapshot) -> list[dict]:
     return [{"category": "testing", "metric": "nonempty_test_file_count", "value": count}]
 
 
-CHECKS = {"readme": _readme_evidence, "test_content": _test_content_evidence}
+CHECKS = {"python_metrics": python_evidence, "readme": _readme_evidence, "test_content": _test_content_evidence}
 
 
 def plan_checks(evidence: list[dict]) -> list[str]:
     steps = []
+    if any(item["metric"] == "file_extension_count" and item["value"]["extension"] == ".py"
+           for item in evidence):
+        steps.append("python_metrics")
     if any(item["metric"] == "documentation_file" and item["value"] == "README.md"
            for item in evidence):
         steps.append("readme")

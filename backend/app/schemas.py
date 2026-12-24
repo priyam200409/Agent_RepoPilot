@@ -99,13 +99,13 @@ def _evidence_key(reference: EvidenceReference) -> tuple[str, str, str]:
 
 class TraceEvent(ContractModel):
     step: Literal[
-        "load_repository", "plan_analysis", "readme", "test_content",
+        "load_repository", "plan_analysis", "python_metrics", "readme", "test_content",
         "engineering_review", "recruiter_review", "calculate_scores",
         "build_recommendations", "build_analysis_report",
     ]
     status: Literal["completed", "skipped"]
     duration_ms: int = Field(ge=0)
-    reason: Literal["No root README.md in snapshot", "No test files in snapshot"] | None = None
+    reason: Literal["No Python files in snapshot", "No root README.md in snapshot", "No test files in snapshot"] | None = None
 
 
 class InspectionScope(ContractModel):

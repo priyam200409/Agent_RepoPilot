@@ -430,6 +430,7 @@ def build_analysis_report(state: AnalysisState) -> dict:
 
 
 SKIP_REASONS = {
+    "python_metrics": "No Python files in snapshot",
     "readme": "No root README.md in snapshot",
     "test_content": "No test files in snapshot",
 }
