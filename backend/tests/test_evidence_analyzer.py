@@ -271,3 +271,10 @@ def test_python_metrics_parse_without_running_code():
     assert python_evidence(snapshot)[0]["value"] == {
         "parsed": 1, "unparsed": 1, "functions": 1, "over_50_lines": 0, "bare_except": 1,
     }
+
+
+def test_markers_ignore_fenced_examples_and_substrings():
+    content = "Uninstallation notes\n~~~sh\n# Testing\n~~~\n## Usage"
+    evidence = get_evidence(make_snapshot([("README.md", content)]))
+    assert [i["value"]["section"] for i in evidence
+            if i["metric"] == "readme_section_marker" and i["value"]["detected"]] == ["usage"]

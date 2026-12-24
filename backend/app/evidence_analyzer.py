@@ -145,7 +145,18 @@ def _readme_evidence(snapshot: RepositorySnapshot) -> list[dict]:
         return []
 
     content = readme.content[:MAX_README_CHARS]
-    normalized = content.lower()
+    lines = []
+    fence = None
+    for line in content.lower().splitlines():
+        line = line.strip()
+        if line.startswith(("```", "~~~")):
+            if fence is None:
+                fence = line[:3]
+            elif line.startswith(fence):
+                fence = None
+        elif fence is None:
+            lines.append(line)
+    headings = {re.sub(r"^#{1,6}\s+", "", line).strip(" :#") for line in lines}
 
     evidence = [
         {
@@ -162,9 +173,7 @@ def _readme_evidence(snapshot: RepositorySnapshot) -> list[dict]:
             "category": "documentation",
             "metric": "readme_has_heading",
             "value": any(
-                line.lstrip().startswith("#")
-                for line in content.splitlines()
-                if line.strip()
+                re.match(r"^#{1,6}\s+\S", line) for line in lines
             ),
         },
     ]
@@ -177,7 +186,7 @@ def _readme_evidence(snapshot: RepositorySnapshot) -> list[dict]:
                 "value": {
                     "section": section,
                     "detected": any(
-                        phrase in normalized for phrase in phrases
+                        phrase in headings for phrase in phrases
                     ),
                 },
             }
