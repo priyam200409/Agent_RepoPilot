@@ -1,4 +1,5 @@
 
+import json
 import re
 from pathlib import PurePosixPath
 
@@ -106,7 +107,9 @@ def structure_evidence(snapshot: RepositorySnapshot) -> list[dict]:
     evidence.extend(_documentation_evidence(paths))
     evidence.extend(_dependency_evidence(paths))
     evidence.extend(_testing_evidence(paths))
-    evidence.extend(_ci_evidence(paths))
+    workflows = _ci_evidence(paths)
+    evidence.extend(workflows)
+    evidence.append(_testing_setup(snapshot, {item["value"] for item in workflows}))
     evidence.extend(_container_evidence(paths))
     evidence.extend(_language_evidence(paths))
 
@@ -315,6 +318,41 @@ def _language_evidence(
         }
         for extension, count in sorted(extensions.items())
     ]
+
+
+_TEST_COMMAND = re.compile(
+    r"^(?:python3? -m )?(?:pytest|unittest)\b|^(?:npm|pnpm|yarn) (?:run )?test\b"
+    r"|^(?:npx )?(?:vitest|jest)\b|^node --test\b|^go test\b"
+)
+
+
+def _testing_setup(snapshot, workflows):
+    configured = ci_command = test_script = False
+    for file in snapshot.files:
+        name = PurePosixPath(file.path).name.lower()
+        content = file.content.strip()
+        if name in {"pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"}:
+            configured |= bool(re.search(r"(?m)^\s*\[(?:tool\.pytest(?:\.ini_options)?|tool:pytest|pytest)\]", content))
+        if name.startswith(("jest.config.", "vitest.config.")) and content:
+            configured = True
+        if name == "package.json":
+            try:
+                data = json.loads(content)
+            except (ValueError, RecursionError):
+                continue
+            scripts = data.get("scripts") if isinstance(data, dict) else None
+            command = scripts.get("test") if isinstance(scripts, dict) else None
+            if isinstance(command, str) and _TEST_COMMAND.match(command.strip()):
+                test_script = True
+        if file.path in workflows:
+            for line in content.splitlines():
+                command = re.sub(r"^(?:-\s+)?(?:run:\s*)?", "", line.strip())
+                if _TEST_COMMAND.match(command):
+                    ci_command = True
+
+    return {"category": "testing", "metric": "test_setup", "value": {
+        "config": configured, "package_script": test_script, "ci_command_marker": ci_command,
+    }}
 
 
 def _test_content_evidence(snapshot: RepositorySnapshot) -> list[dict]:

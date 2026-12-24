@@ -278,3 +278,15 @@ def test_markers_ignore_fenced_examples_and_substrings():
     evidence = get_evidence(make_snapshot([("README.md", content)]))
     assert [i["value"]["section"] for i in evidence
             if i["metric"] == "readme_section_marker" and i["value"]["detected"]] == ["usage"]
+
+
+def test_test_setup_is_observed_without_running_commands():
+    for command, expected in [("pytest -q", True), ("echo pytest", False)]:
+        evidence = get_evidence(make_snapshot([
+            ("pyproject.toml", "[tool.pytest.ini_options]"),
+            ("package.json", '{"scripts":{"test":"vitest run"}}'),
+            ("other/package.json", "invalid"),
+            (".github/workflows/ci.yml", f"- run: {command}"),
+        ]))
+        setup = next(i["value"] for i in evidence if i["metric"] == "test_setup")
+        assert setup == {"config": True, "package_script": True, "ci_command_marker": expected}
