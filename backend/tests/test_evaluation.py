@@ -273,3 +273,12 @@ def test_python_check_timeout_returns_no_guessed_metrics(monkeypatch):
     assert next(f["value"] for f in facts if f["metric"] == "python_ast") == {
         "unavailable": True, "unparsed": 1,
     }
+
+
+def test_reviewer_deduplicates_structured_facts_without_mutating_input():
+    from backend.app.reviewer import select_evidence
+
+    fact = {"category": "testing", "metric": "test_setup", "value": {"a": 1, "b": True}}
+    facts = [fact, {**fact, "value": {"b": True, "a": 1}}]
+    assert select_evidence(facts, "engineering") == [fact]
+    assert len(facts) == 2

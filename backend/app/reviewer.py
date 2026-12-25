@@ -30,6 +30,14 @@ def _evidence_key(item: dict) -> tuple[str, str, str]:
         raise ValueError("Invalid repository evidence format") from exc
 
 
+def select_evidence(evidence, reviewer):
+    """Keep the first copy of each fact, including structured values."""
+    unique = {}
+    for item in evidence:
+        unique.setdefault(_evidence_key(item), item)
+    return list(unique.values())
+
+
 def _validate_evidence_grounding(
     review: ReviewResult,
     supplied_evidence: list[dict],
@@ -107,6 +115,7 @@ def _run_review(
     reviewer_instructions: str,
 ) -> ReviewResult:
     """Run a specialized reviewer and validate its response."""
+    evidence = select_evidence(evidence, reviewer_name)
     if not evidence:
         raise ValueError("Repository evidence is required for review")
 
