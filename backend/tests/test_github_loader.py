@@ -422,3 +422,28 @@ def test_snapshot_fetches_tree_revision_and_rejects_mismatch(monkeypatch):
     with pytest.raises(ValueError, match="revision mismatch"):
         fetch_file_content("owner", "repo", "app.py", revision)
     assert calls == ["https://api.github.com/repos/owner/repo/git/blobs/" + revision]
+
+
+def test_optional_auth_is_request_scoped_and_restricted_to_github(monkeypatch):
+    calls = []
+
+    @contextmanager
+    def stream(method, url, **kwargs):
+        calls.append(kwargs)
+        yield FakeStreamResponse(b"ok")
+
+    monkeypatch.setattr(loader.httpx, "stream", stream)
+    monkeypatch.setenv("GITHUB_TOKEN", " mock-only ")
+    url = "https://api.github.com/repos/demo/example"
+    loader.get_bounded_response(url, max_response_size=10, timeout=10)
+    for bad in ("https://api.github.com.invalid/test", "https://api.github.com@invalid/test",
+                "http://api.github.com/test"):
+        with pytest.raises(ValueError, match="GitHub API URL"):
+            loader.get_bounded_response(bad, max_response_size=10, timeout=10)
+    monkeypatch.delenv("GITHUB_TOKEN")
+    loader.get_bounded_response(url, max_response_size=10, timeout=10)
+    assert len(calls) == 2
+    assert calls[0]["headers"]["Authorization"] == "Bearer mock-only"
+    assert not calls[0]["follow_redirects"]
+    assert "Authorization" not in calls[1]["headers"]
+    assert "Authorization" not in loader.API_HEADERS

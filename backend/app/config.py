@@ -16,3 +16,8 @@ def get_groq_api_key() -> str:
             "or as an environment variable."
         )
     return api_key
+
+
+def get_github_token() -> str:
+    """Optional server-side credential for public GitHub API requests."""
+    return os.getenv("GITHUB_TOKEN", "").strip()

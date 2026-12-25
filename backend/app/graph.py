@@ -1,4 +1,5 @@
 
+from datetime import datetime, timezone
 from time import perf_counter
 from typing import TypedDict
 
@@ -65,11 +66,32 @@ def initialize_analysis(state: AnalysisState) -> dict:
     }
 
 
+def _rate_limit_message(headers):
+    message = "GitHub rate limit reached."
+    delay = headers.get("retry-after", "")
+    if delay.isascii() and delay.isdecimal() and len(delay) <= 8:
+        return f"{message} Retry after {delay} seconds."
+    reset = headers.get("x-ratelimit-reset", "")
+    if headers.get("x-ratelimit-remaining") == "0" and len(reset) <= 10 and reset.isdecimal():
+        when = datetime.fromtimestamp(int(reset), timezone.utc)
+        return f"{message} Retry after {when:%Y-%m-%d %H:%M:%S} UTC."
+    return f"{message} Try later."
+
+
 def load_repository(state: AnalysisState) -> dict:
     try:
         snapshot = build_repository_snapshot(state["repository_url"])
 
     except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 429 or (
+            exc.response.status_code == 403 and (
+                exc.response.headers.get("x-ratelimit-remaining") == "0"
+                or "retry-after" in exc.response.headers
+            )
+        ):
+            raise RepositoryLoadError(_rate_limit_message(exc.response.headers), 429) from exc
+        if exc.response.status_code == 401:
+            raise RepositoryLoadError("GitHub authentication failed. Check the server configuration.", 502) from exc
         if exc.response.status_code == 404:
             raise RepositoryLoadError(
                 "GitHub repository not found"
@@ -79,6 +101,9 @@ def load_repository(state: AnalysisState) -> dict:
             "GitHub API request failed",
             status_code=502,
         ) from exc
+
+    except httpx.TimeoutException as exc:
+        raise RepositoryLoadError("GitHub request timed out. Try again later.", 504) from exc
 
     except httpx.RequestError as exc:
         raise RepositoryLoadError(

@@ -326,3 +326,16 @@ def test_hygiene_score_is_limited_to_observed_checks():
     facts.update(tracked_env=False, possible_literal_files=0)
     assert calculate_repository_scores(evidence)["security"].overall == 100
     assert calculate_repository_scores([])["security"].overall == 0
+
+
+@pytest.mark.parametrize("headers, expected", [
+    ({"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1700000000"}, "2023-11-14 22:13:20 UTC"),
+    ({"retry-after": "45"}, "45 seconds"),
+    ({"retry-after": "untrusted"}, "Try later"),
+])
+def test_github_limit_only_reports_validated_retry_details(headers, expected):
+    from backend.app.graph import _rate_limit_message
+
+    message = _rate_limit_message(headers)
+    assert expected in message
+    assert "untrusted" not in message

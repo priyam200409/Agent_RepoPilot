@@ -165,3 +165,18 @@ def test_evaluation_endpoint_is_offline_and_reports_real_results():
         assert response.json() == run_evaluations()
         model.assert_not_called()
         network.assert_not_called()
+
+
+def test_github_timeout_and_rate_limit_are_distinct():
+    request = httpx.Request("GET", "https://api.github.com/private")
+    limited = httpx.Response(403, request=request, headers={"x-ratelimit-remaining": "0"})
+    for error, status in [
+        (httpx.ReadTimeout("private", request=request), 504),
+        (httpx.HTTPStatusError("private", request=request, response=limited), 429),
+    ]:
+        with patch("backend.app.graph.build_repository_snapshot", side_effect=error):
+            response = client.post(
+                "/api/analyze", json={"repository_url": "https://github.com/demo/example"}
+            )
+        assert response.status_code == status
+        assert "private" not in response.text

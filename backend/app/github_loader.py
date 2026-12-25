@@ -8,6 +8,8 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
+from backend.app.config import get_github_token
+
 
 MAX_FILES = 200
 MAX_FILE_SIZE = 100 * 1024
@@ -57,10 +59,17 @@ def get_bounded_response(
     if max_response_size <= 0:
         raise ValueError("Response-size limit must be positive")
 
+    if not url.startswith(API_BASE_URL + "/"):
+        raise ValueError("Expected a GitHub API URL")
+    request_headers = API_HEADERS.copy()
+    token = get_github_token()
+    if token:
+        request_headers["Authorization"] = f"Bearer {token}"
+
     with httpx.stream(
         "GET",
         url,
-        headers=API_HEADERS,
+        headers=request_headers,
         timeout=timeout,
         follow_redirects=False,
     ) as response:
