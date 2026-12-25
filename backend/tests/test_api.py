@@ -154,3 +154,14 @@ def test_review_errors_do_not_expose_provider_details():
             )
         assert response.status_code == status
         assert "private" not in response.text
+
+
+def test_evaluation_endpoint_is_offline_and_reports_real_results():
+    from backend.app.evaluations import run_evaluations
+
+    with patch("backend.app.reviewer.Groq") as model, patch("httpx.stream") as network:
+        response = client.get("/api/evaluations")
+        assert response.status_code == 200
+        assert response.json() == run_evaluations()
+        model.assert_not_called()
+        network.assert_not_called()

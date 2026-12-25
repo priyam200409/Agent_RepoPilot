@@ -1,10 +1,13 @@
 
+from functools import lru_cache
+
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from groq import APITimeoutError, GroqError, RateLimitError
 from backend.app.reviewer import ReviewUnavailable
 from pydantic import BaseModel, field_validator
 
+from backend.app.evaluations import run_evaluations
 from backend.app.graph import RepositoryLoadError, analysis_graph
 
 
@@ -39,6 +42,13 @@ class AnalyzeRequest(BaseModel):
 @app.get("/api/health")
 def health_check():
     return {"status": "ok"}
+
+
+@app.get("/api/evaluations")
+@lru_cache(maxsize=1)
+def evaluations():
+    """Results for fixed, offline examples in this build."""
+    return run_evaluations()
 
 
 @app.post("/api/analyze")
