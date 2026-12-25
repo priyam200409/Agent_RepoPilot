@@ -391,7 +391,7 @@ def test_snapshot_counts_skips_before_fetch(monkeypatch):
         {"path": path, "size": 1} for path in files
     ])
 
-    def fetch(owner, repo, path):
+    def fetch(owner, repo, path, revision):
         assert path == "main.py"
         return "a"
 
@@ -408,3 +408,17 @@ def test_hygiene_metadata_uses_only_boolean_indicators():
         "security_policy": True, "dependency_lock": True,
     }
     assert loader.hygiene_signals([{"path": "backend/.env.local"}])["tracked_env"]
+
+
+def test_snapshot_fetches_tree_revision_and_rejects_mismatch(monkeypatch):
+    revision = "a" * 40
+    calls = []
+
+    def fake_response(url, **kwargs):
+        calls.append(url)
+        return httpx.Response(200, json={"sha": "b" * 40, "encoding": "base64", "content": ""})
+
+    monkeypatch.setattr(loader, "get_bounded_response", fake_response)
+    with pytest.raises(ValueError, match="revision mismatch"):
+        fetch_file_content("owner", "repo", "app.py", revision)
+    assert calls == ["https://api.github.com/repos/owner/repo/git/blobs/" + revision]

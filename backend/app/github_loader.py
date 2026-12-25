@@ -1,5 +1,6 @@
 import base64
 import binascii
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -247,7 +248,11 @@ def fetch_repository_tree(
             "Invalid repository tree response from GitHub"
         ) from exc
 
-    return validate_tree(data)
+    files = validate_tree(data)
+    for item in files:
+        if not re.fullmatch(r"[0-9a-f]{40}", str(item.get("sha", ""))):
+            raise ValueError("Missing or invalid GitHub file revision")
+    return files
 
 
 def validate_tree(data):
@@ -346,6 +351,7 @@ def fetch_file_content(
     owner: str,
     repository: str,
     file_path: str,
+    revision: str | None = None,
 ) -> str:
     """Fetch and strictly decode a bounded UTF-8 file from GitHub."""
     if not isinstance(file_path, str) or not file_path:
@@ -353,7 +359,7 @@ def fetch_file_content(
 
     url = (
         f"{API_BASE_URL}/repos/{owner}/{repository}"
-        f"/contents/{quote(file_path, safe='/')}"
+        + (f"/git/blobs/{revision}" if revision else f"/contents/{quote(file_path, safe='/')}")
     )
 
     response = get_bounded_response(
@@ -371,6 +377,9 @@ def fetch_file_content(
 
     if not isinstance(data, dict):
         raise ValueError(f"Invalid file content response: {file_path}")
+
+    if revision and data.get("sha") != revision:
+        raise ValueError("GitHub file revision mismatch")
 
     if data.get("encoding") != "base64":
         raise ValueError(f"Unsupported encoding: {file_path}")
@@ -438,6 +447,7 @@ def build_repository_snapshot(repository_url: str) -> RepositorySnapshot:
             metadata["owner"],
             metadata["repository"],
             file["path"],
+            file.get("sha"),
         )
 
         actual_size = len(content.encode("utf-8"))
