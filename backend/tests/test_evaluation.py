@@ -296,3 +296,14 @@ def test_review_context_separates_roles_and_keeps_file_counts():
     counts = {f["metric"]: f["value"] for f in recruiter}
     assert counts["test_file_count"] == counts["configuration_count"] == 1
     assert "test_file" not in counts
+
+
+def test_context_budget_counts_encoded_bytes_and_keeps_later_small_facts():
+    import json
+    from backend.app.reviewer import MAX_EVIDENCE_BYTES, select_evidence
+
+    small = {"category": "testing", "metric": "test_file_count", "value": 0}
+    facts = [{**small, "value": "界" * 3000}, small]
+    selected = select_evidence(facts, "engineering")
+    assert selected == [small]
+    assert len(json.dumps(selected, ensure_ascii=False).encode()) <= MAX_EVIDENCE_BYTES
