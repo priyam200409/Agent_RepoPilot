@@ -282,3 +282,17 @@ def test_reviewer_deduplicates_structured_facts_without_mutating_input():
     facts = [fact, {**fact, "value": {"b": True, "a": 1}}]
     assert select_evidence(facts, "engineering") == [fact]
     assert len(facts) == 2
+
+
+def test_review_context_separates_roles_and_keeps_file_counts():
+    from backend.app.reviewer import select_evidence
+
+    facts = analyze_repository_evidence(make_evaluation_snapshot([
+        ("tests/test_example.py", "pass"), (".github/workflows/build.yml", "name: build")
+    ]))
+    recruiter = select_evidence(facts, "recruiter")
+    assert not any(f["category"] in {"code", "security"} for f in recruiter)
+    assert any(f["category"] == "security" for f in select_evidence(facts, "engineering"))
+    counts = {f["metric"]: f["value"] for f in recruiter}
+    assert counts["test_file_count"] == counts["configuration_count"] == 1
+    assert "test_file" not in counts

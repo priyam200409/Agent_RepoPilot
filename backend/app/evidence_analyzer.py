@@ -106,9 +106,14 @@ def structure_evidence(snapshot: RepositorySnapshot) -> list[dict]:
 
     evidence.extend(_documentation_evidence(paths))
     evidence.extend(_dependency_evidence(paths))
-    evidence.extend(_testing_evidence(paths))
+    tests = _testing_evidence(paths)
+    evidence.extend(tests)
     workflows = _ci_evidence(paths)
     evidence.extend(workflows)
+    evidence.extend([
+        {"category": "testing", "metric": "test_file_count", "value": len(tests)},
+        {"category": "ci_cd", "metric": "configuration_count", "value": len(workflows)},
+    ])
     evidence.append(_testing_setup(snapshot, {item["value"] for item in workflows}))
     evidence.extend(_container_evidence(paths))
     evidence.extend(_language_evidence(paths))

@@ -34,6 +34,13 @@ def select_evidence(evidence, reviewer):
     """Keep the first copy of each fact, including structured values."""
     unique = {}
     for item in evidence:
+        # Raw branch names, paths and extensions can carry instructions.
+        if item["metric"] in {"default_branch", "test_file", "file_extension_count"}:
+            continue
+        if item["category"] == "ci_cd" and item["metric"] == "configuration_file":
+            continue
+        if reviewer == "recruiter" and item["category"] in {"security", "code", "containerization"}:
+            continue
         unique.setdefault(_evidence_key(item), item)
     return list(unique.values())
 
