@@ -167,7 +167,6 @@ def _report_review(review, facts, role):
     })
     missing_guide = bool(readme and readme["value"] is False)
     kept = []
-    changed = False
     for finding in review.findings:
         metrics = {ref.metric for ref in finding.evidence}
         text = " ".join((finding.title, finding.explanation, finding.recommendation))
@@ -177,15 +176,18 @@ def _report_review(review, facts, role):
             or (ci_marker_only and metrics == {"test_setup"})
             or metrics == {"root_readme_inspected"}
         ):
-            changed = True
             continue
         kept.append(finding)
 
     used = {f.id for f in kept}
+
+    def checklist_id(prefix):
+        return next(f"{prefix}-{i}" for i in range(3) if f"{prefix}-{i}" not in used)
+
     if (len(kept) < 3 and role == "engineering" and ci_marker_only
             and not any(f.category == "testing" for f in kept)):
         kept.append(Finding(
-            id=next(f"ENG-SETUP-{i}" for i in range(3) if f"ENG-SETUP-{i}" not in used), category="testing", severity="low",
+            id=checklist_id("ENG-SETUP"), category="testing", severity="low",
             title="Make the local test command easy to find",
             explanation="A test command was detected in CI. The snapshot showed no "
                         "recognized test configuration or package test script.",
@@ -196,7 +198,7 @@ def _report_review(review, facts, role):
     if (len(kept) < 3 and role == "recruiter" and missing_guide
             and not any(f.category == "documentation" for f in kept)):
         kept.append(Finding(
-            id=next(f"REC-README-{i}" for i in range(3) if f"REC-README-{i}" not in used), category="documentation", severity="medium",
+            id=checklist_id("REC-README"), category="documentation", severity="medium",
             title="Check the root README.md",
             explanation="The inspected files did not include a root README.md. "
                         "Documentation may exist elsewhere or in skipped files.",
@@ -204,10 +206,25 @@ def _report_review(review, facts, role):
                            "add a short overview, setup instructions and a usage example.",
             evidence=[readme],
         ))
-    summary = review.summary
-    if changed or kept != review.findings or _unsupported_inference(summary):
-        summary = (" · ".join(f.title for f in kept)
-                   if kept else "No actionable findings were verified for this review.")
+    # A free-form model summary has no citations. Derive it from inspected facts.
+    if role == "engineering":
+        counts = {k: v["value"] for k, v in by_metric.items()}
+        summary = (
+            f"Nonempty test candidates: {counts.get('nonempty_test_file_count', 0)}. "
+            f"CI configurations: {counts.get('configuration_count', 0)}. "
+            "Tests were not run and coverage was not measured."
+        )
+    elif missing_guide:
+        summary = "No root README.md was inspected. Check skipped files before adding one."
+    elif by_metric.get("readme_nonempty", {}).get("value") is False:
+        summary = "The inspected root README.md sample was empty."
+    else:
+        sections = sorted(
+            f["value"]["section"] for f in facts
+            if f["metric"] == "readme_section_marker" and f["value"]["detected"]
+        )
+        summary = ("README headings detected: " + ", ".join(sections) + "."
+                   if sections else "No recognized setup, usage, feature or testing headings in the README sample.")
     return review.model_copy(update={"summary": summary, "findings": kept})
 
 
@@ -535,10 +552,14 @@ def generate_recommendations(
 
     priority_rank = {"high": 0, "medium": 1, "low": 2}
 
-    return sorted(
-        recommendations,
-        key=lambda item: priority_rank[item["priority"]],
-    )
+    grouped = {}
+    for item in sorted(recommendations, key=lambda r: priority_rank[r["priority"]]):
+        key = " ".join(item["action"].casefold().split()).rstrip(".")
+        if key in grouped:
+            grouped[key]["finding_ids"].extend(item["finding_ids"])
+        else:
+            grouped[key] = item
+    return list(grouped.values())
 
 
 def build_recommendations(state: AnalysisState) -> dict:

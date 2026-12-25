@@ -145,7 +145,8 @@ def _run_review(
         "One CI file can run many checks. Never infer CI quality from file count. "
         "Test files do not measure coverage. File counts cannot establish missing docs. "
         "Leave root README absence and test setup flags to the checklist. "
-        "Give at most three concise findings. "
+        "Give at most three concise findings. Use a short neutral summary. "
+        "Avoid reporting missing CI checks or documentation from a file count. "
         f"Available categories: {json.dumps(categories)}. "
         "Copy each finding.category exactly from an evidence item cited in that finding. "
         "Do not invent reviewer-specific labels. Omit findings without relevant evidence. "
@@ -207,6 +208,8 @@ def _run_review(
                 )
             if not response.choices:
                 raise ValueError("No review choices")
+            if getattr(response.choices[0], "finish_reason", None) in ("length", "content_filter"):
+                raise ValueError("Incomplete AI review")
             content = response.choices[0].message.content
 
             if not content or not content.strip():

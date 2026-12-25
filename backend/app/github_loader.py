@@ -23,7 +23,7 @@ API_BASE_URL = "https://api.github.com"
 API_HEADERS = {"Accept": "application/vnd.github+json"}
 
 TEXT_EXTENSIONS = {
-    ".py", ".js", ".jsx", ".ts", ".tsx",
+    ".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx",
     ".java", ".cpp", ".c", ".h", ".cs",
     ".go", ".rs", ".php", ".rb", ".swift", ".kt",
     ".html", ".css", ".scss",
@@ -293,6 +293,8 @@ def is_text_file(file_path: str) -> bool:
     """Return whether a path uses a supported text-file format."""
     path = PurePosixPath(file_path)
 
+    if path.name.lower() in {"pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg"}:
+        return True
     if path.name in {"Dockerfile", "Makefile"}:
         return True
 

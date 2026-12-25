@@ -341,9 +341,9 @@ def _testing_setup(snapshot, workflows):
     for file in snapshot.files:
         name = PurePosixPath(file.path).name.lower()
         content = file.content.strip()
-        if name in {"pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"}:
+        if name in {"pytest.ini", ".pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"}:
             configured |= bool(re.search(r"(?m)^\s*\[(?:tool\.pytest(?:\.ini_options)?|tool:pytest|pytest)\]", content))
-        if name.startswith(("jest.config.", "vitest.config.")) and content:
+        if re.fullmatch(r"(?:jest|vitest)\.config\.(?:[cm]?js|ts|json)", name) and content:
             configured = True
         if name == "package.json":
             try:

@@ -393,7 +393,7 @@ def test_offline_suite_is_reproducible_and_passes():
 
     result = run_evaluations()
     assert result == run_evaluations()
-    assert result["total"] == 11
+    assert result["total"] == 13
     assert [c for c in result["cases"] if c["status"] != "pass"] == []
 
 
@@ -418,3 +418,20 @@ def test_limited_wording_cannot_bypass_evidence_category():
     }])
     with pytest.raises(ValueError, match="unrelated finding category"):
         _validate_evidence_grounding(review, [fact], "engineering")
+
+
+def test_truncated_but_parseable_model_output_is_rejected(monkeypatch):
+    from unittest.mock import MagicMock
+    import pytest
+    from backend.app import reviewer
+
+    client = MagicMock()
+    monkeypatch.setattr(reviewer, "get_groq_api_key", lambda: "mock")
+    monkeypatch.setattr(reviewer, "Groq", lambda **kwargs: client)
+    create = client.chat.completions.create
+    choice = create.return_value.choices[0]
+    choice.finish_reason = "length"
+    choice.message.content = '{"summary":"Complete","findings":[]}'
+    with pytest.raises(ValueError, match="invalid engineering review"):
+        reviewer.review_engineering([{"category": "testing", "metric": "test_file_count", "value": 1}])
+    assert create.call_count == 2

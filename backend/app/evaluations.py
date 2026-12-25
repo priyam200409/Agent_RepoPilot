@@ -1,7 +1,7 @@
 """Offline behavior checks. No model, user repositories or network calls."""
 from backend.app.evidence_analyzer import analyze_repository_evidence, plan_checks
 from backend.app.github_loader import (
-    MAX_FILES, RepositoryFile, RepositorySnapshot, parse_github_url, validate_tree,
+    MAX_FILES, RepositoryFile, RepositorySnapshot, parse_github_url, skip_reason, validate_tree,
 )
 from backend.app.graph import calculate_repository_scores, generate_recommendations
 from backend.app.reviewer import _validate_quantified_claims, select_evidence
@@ -55,8 +55,23 @@ def _recommendations():
     return [(i["finding_ids"], i["action"]) for i in items] == [(["B"], "Add tests"), (["A"], "Add examples")]
 
 
+def _test_config():
+    path = "backend/pytest.ini"
+    return (skip_reason({"path": path, "size": 8}) is None
+            and calculate_repository_scores(_facts({path: "[pytest]"}))["testing"].overall == 25)
+
+
+def _shared_action():
+    finding = dict(id="A", severity="low", title="Setup", recommendation="Add steps.", explanation="Setup")
+    other = dict(finding, id="B", severity="high", recommendation="Add steps")
+    items = generate_recommendations([finding], [other])
+    return len(items) == 1 and items[0]["priority"] == "high" and items[0]["finding_ids"] == ["B", "A"]
+
+
 def run_evaluations():
     checks = {
+        "Recognized pytest configuration reaches scoring": _test_config,
+        "Repeated action keeps both sources and highest priority": _shared_action,
         "Basic JS project selects hygiene only": lambda: plan_checks(_facts({"main.js": ""})) == ["hygiene"],
         "Blank README earns no documentation points": lambda: calculate_repository_scores(
             _facts({"README.md": "  "}))["recruiter"].overall == 0,
@@ -81,6 +96,6 @@ def run_evaluations():
             status = "error"
         cases.append({"name": name, "status": status})
     return {
-        "suite": "offline-v1", "cases": cases, "total": len(cases),
+        "suite": "offline-v2", "cases": cases, "total": len(cases),
         "passed": sum(c["status"] == "pass" for c in cases),
     }
