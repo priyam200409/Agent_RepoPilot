@@ -3,7 +3,7 @@ import json
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 
 class ContractModel(BaseModel):
@@ -73,7 +73,15 @@ class Recommendation(ContractModel):
     finding_ids: list[str] = Field(min_length=1)
 
 
+class ReviewUsage(ContractModel):
+    attempts: int = Field(ge=1)
+    evidence_items: int = Field(ge=1)
+    prompt_tokens: int | None = Field(default=None, ge=0)
+    completion_tokens: int | None = Field(default=None, ge=0)
+
+
 class ReviewResult(ContractModel):
+    _usage: ReviewUsage | None = PrivateAttr(default=None)
     summary: str = Field(min_length=1)
     findings: list[Finding]
 
@@ -122,6 +130,7 @@ class InspectionScope(ContractModel):
 
 
 class AnalysisReport(ContractModel):
+    review_usage: dict[str, ReviewUsage] = Field(default_factory=dict)
     inspection_scope: InspectionScope | None = None
     agent_trace: list[TraceEvent] = Field(default_factory=list)
     repository_url: str = Field(min_length=1)

@@ -6,7 +6,7 @@ from groq import Groq
 from pydantic import ValidationError
 
 from backend.app.config import get_groq_api_key
-from backend.app.schemas import ReviewResult
+from backend.app.schemas import ReviewResult, ReviewUsage
 
 
 MODEL = "openai/gpt-oss-120b"
@@ -178,6 +178,7 @@ def _run_review(
         },
     ]
 
+    totals = {"prompt_tokens": 0, "completion_tokens": 0}
     last_error = None
 
     for attempt in range(MAX_REVIEW_ATTEMPTS):
@@ -193,6 +194,12 @@ def _run_review(
                 messages=messages,
             )
 
+            for field, total in totals.items():
+                count = getattr(getattr(response, "usage", None), field, None)
+                totals[field] = (
+                    total + count if total is not None and type(count) is int and count >= 0
+                    else None
+                )
             content = response.choices[0].message.content
 
             if not content or not content.strip():
@@ -209,6 +216,9 @@ def _run_review(
             )
             _validate_quantified_claims(review, evidence)
 
+            review._usage = ReviewUsage(
+                attempts=attempt + 1, evidence_items=len(evidence), **totals
+            )
             return review
 
         except ValidationError as exc:

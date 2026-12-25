@@ -307,3 +307,25 @@ def test_context_budget_counts_encoded_bytes_and_keeps_later_small_facts():
     selected = select_evidence(facts, "engineering")
     assert selected == [small]
     assert len(json.dumps(selected, ensure_ascii=False).encode()) <= MAX_EVIDENCE_BYTES
+
+
+def test_usage_includes_repair_attempt(monkeypatch):
+    from unittest.mock import MagicMock
+    from backend.app import reviewer
+
+    monkeypatch.setattr(reviewer, "get_groq_api_key", lambda: "mock")
+    client = MagicMock()
+    monkeypatch.setattr(reviewer, "Groq", lambda **kwargs: client)
+    responses = [MagicMock(), MagicMock()]
+    for response, body in zip(responses, ["{}", '{"summary":"Limited evidence","findings":[]}']):
+        response.choices[0].message.content = body
+        response.usage.prompt_tokens = 20
+        response.usage.completion_tokens = 10
+    client.chat.completions.create.side_effect = responses
+    result = reviewer.review_engineering([
+        {"category": "testing", "metric": "test_file_count", "value": 0}
+    ])
+    assert result._usage.model_dump() == {
+        "attempts": 2, "evidence_items": 1, "prompt_tokens": 40, "completion_tokens": 20
+    }
+    assert "review_usage" not in result.model_dump()

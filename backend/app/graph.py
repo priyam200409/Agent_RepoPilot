@@ -37,6 +37,7 @@ class AnalysisState(TypedDict):
     evidence: list[dict]
     plan: list[str]
     agent_trace: list[TraceEvent]
+    review_usage: dict
     engineering_review: dict | None
     recruiter_review: dict | None
     findings: list[dict]
@@ -51,6 +52,7 @@ def initialize_analysis(state: AnalysisState) -> dict:
     return {
         "status": "initializing",
         "agent_trace": [],
+        "review_usage": {},
         "snapshot": None,
         "evidence": [],
         "engineering_review": None,
@@ -121,6 +123,8 @@ def check_node(name: str):
 def engineering_review(state: AnalysisState) -> dict:
     review = review_engineering(state["evidence"])
     return {
+        "review_usage": {**state.get("review_usage", {}), "engineering": review._usage}
+        if review._usage else state.get("review_usage", {}),
         "engineering_review": review.model_dump(mode="json"),
         "findings": [
             finding.model_dump(mode="json")
@@ -133,6 +137,8 @@ def engineering_review(state: AnalysisState) -> dict:
 def recruiter_review(state: AnalysisState) -> dict:
     review = review_recruiter(state["evidence"])
     return {
+        "review_usage": {**state.get("review_usage", {}), "recruiter": review._usage}
+        if review._usage else state.get("review_usage", {}),
         "recruiter_review": review.model_dump(mode="json"),
         "recruiter_findings": [
             finding.model_dump(mode="json")
@@ -457,6 +463,7 @@ def build_analysis_report(state: AnalysisState) -> dict:
     )
 
     report = AnalysisReport(
+        review_usage=state.get("review_usage", {}),
         repository_url=state["repository_url"],
         repository_name=snapshot.repository,
         inspection_scope={
