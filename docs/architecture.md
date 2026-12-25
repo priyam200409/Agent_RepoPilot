@@ -1,0 +1,12 @@
+# How a review is produced
+
+1. FastAPI validates a single URL field and permits three concurrent reviews per worker. The GitHub loader accepts GitHub repository URLs, checks public visibility, rejects truncated trees or more than 200 blobs and reads the selected blob revisions. It skips symlinks, common sensitive paths and generated files. Each candidate is limited to 100 KiB and the snapshot to 2 MiB.
+2. LangGraph derives structure and selects checks based on available files. Hygiene checks use bounded signals. Python syntax is parsed in a separate interpreter. Repository modules are never imported. The trace records steps, durations and skips.
+3. The reviewers receive deduplicated facts. Raw branch names, test paths, workflow paths, extensions and README prose stay out of model prompts. The recruiter context excludes code, container and security metrics. Each request allows 6,000 UTF-8 bytes of evidence plus instructions and up to 2,048 generated tokens. Missing usage stays unknown.
+4. Each reviewer has a 25-second SDK timeout and at most one retry shared across format and category corrections. Malformed output is omitted from the retry. Unsupported citations fail immediately. Pydantic checks shape, counts and references. Category and coverage checks constrain findings, but natural language filters can miss paraphrases or reject valid wording.
+5. Deterministic rules calculate component scores and rank actions using severity. Summaries use inspected facts. Matching actions share a recommendation with links to the original findings. The report checks IDs, references and score totals. Review text can still be wrong. Inspect cited facts and skipped files.
+6. The offline suite runs fixed synthetic cases, caches its endpoint result per process and runs independently in pytest. Its checks cover specific behaviors. A live model benchmark needs labeled examples, independent review and repeated trials.
+
+## Operational boundaries
+
+With or without an optional backend GitHub token, only public repositories are eligible. The GitHub API is called once for metadata, once for the tree and once per selected file. HTTP timeouts apply to individual requests. The concurrency cap is process-local. CORS limits browser origins and provides no authentication. Use an upstream gateway before opening paid inference to the public. Avoid logging raw prompts, provider errors or repository contents.
