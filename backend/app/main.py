@@ -1,16 +1,18 @@
 
 from functools import lru_cache
+from threading import BoundedSemaphore
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from groq import APITimeoutError, GroqError, RateLimitError
 from backend.app.reviewer import ReviewUnavailable
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app.evaluations import run_evaluations
 from backend.app.graph import RepositoryLoadError, analysis_graph
 
 
+_slots = BoundedSemaphore(3)
 app = FastAPI(title="RepoPilot API")
 
 app.add_middleware(
@@ -26,7 +28,8 @@ app.add_middleware(
 
 
 class AnalyzeRequest(BaseModel):
-    repository_url: str
+    model_config = ConfigDict(extra="forbid")
+    repository_url: str = Field(max_length=512)
 
     @field_validator("repository_url")
     @classmethod
@@ -53,6 +56,8 @@ def evaluations():
 
 @app.post("/api/analyze")
 def analyze_repository(request: AnalyzeRequest):
+    if not _slots.acquire(blocking=False):
+        raise HTTPException(429, "All review slots are busy. Try again shortly.")
     try:
         result = analysis_graph.invoke({
             "repository_url": request.repository_url,
@@ -69,5 +74,8 @@ def analyze_repository(request: AnalyzeRequest):
         raise HTTPException(503, "AI review is temporarily unavailable.") from exc
     except (GroqError, ValueError) as exc:
         raise HTTPException(502, "Could not verify the analysis. Please retry.") from exc
+
+    finally:
+        _slots.release()
 
     return result["report"]

@@ -180,3 +180,15 @@ def test_github_timeout_and_rate_limit_are_distinct():
             )
         assert response.status_code == status
         assert "private" not in response.text
+
+
+def test_capacity_guard_and_request_limits_stop_before_graph():
+    from threading import BoundedSemaphore
+
+    url = "https://github.com/demo/example"
+    with patch("backend.app.main.analysis_graph.invoke") as invoke:
+        with patch("backend.app.main._slots", BoundedSemaphore(0)):
+            assert client.post("/api/analyze", json={"repository_url": url}).status_code == 429
+        for body in [{"repository_url": url, "prompt": "override"}, {"repository_url": url * 30}]:
+            assert client.post("/api/analyze", json=body).status_code == 422
+        invoke.assert_not_called()
