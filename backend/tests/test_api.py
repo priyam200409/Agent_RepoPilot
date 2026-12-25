@@ -135,3 +135,22 @@ def test_empty_snapshot_stops_before_ai_review():
     assert "No supported files" in response.json()["detail"]
     engineering.assert_not_called()
     recruiter.assert_not_called()
+
+
+def test_review_errors_do_not_expose_provider_details():
+    from groq import APITimeoutError, GroqError
+    from backend.app.reviewer import ReviewUnavailable
+
+    request = httpx.Request("POST", "https://example.org/private")
+    for error, status in [
+        (APITimeoutError(request=request), 504),
+        (ReviewUnavailable("private"), 503),
+        (GroqError("private"), 502),
+        (ValueError("private"), 502),
+    ]:
+        with patch("backend.app.main.analysis_graph.invoke", side_effect=error):
+            response = client.post(
+                "/api/analyze", json={"repository_url": "https://github.com/demo/example"}
+            )
+        assert response.status_code == status
+        assert "private" not in response.text

@@ -15,6 +15,10 @@ MAX_EVIDENCE_BYTES = 6000
 MAX_COMPLETION_TOKENS = 2048
 
 
+class ReviewUnavailable(RuntimeError):
+    pass
+
+
 def _evidence_key(item: dict) -> tuple[str, str, str]:
     """Create a stable key for comparing evidence references."""
     try:
@@ -136,7 +140,11 @@ def _run_review(
     if not evidence:
         raise ValueError("Repository evidence is required for review")
 
-    client = Groq(api_key=get_groq_api_key())
+    try:
+        key = get_groq_api_key()
+    except RuntimeError as exc:
+        raise ReviewUnavailable("Review service unavailable") from exc
+    client = Groq(api_key=key, timeout=25.0, max_retries=0)
 
     system_prompt = (
         f"You are a careful {reviewer_name} reviewer. "
@@ -200,6 +208,8 @@ def _run_review(
                     total + count if total is not None and type(count) is int and count >= 0
                     else None
                 )
+            if not response.choices:
+                raise ValueError("No review choices")
             content = response.choices[0].message.content
 
             if not content or not content.strip():
@@ -232,14 +242,6 @@ def _run_review(
             last_error = exc
 
         if attempt + 1 < MAX_REVIEW_ATTEMPTS:
-            if content:
-                messages.append(
-                    {
-                        "role": "assistant",
-                        "content": content,
-                    }
-                )
-
             messages.append(
                 {
                     "role": "user",
