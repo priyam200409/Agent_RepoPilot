@@ -120,7 +120,8 @@ def get_bounded_response(
 
 def parse_github_url(repository_url: str) -> tuple[str, str]:
     """Validate a public GitHub repository URL and return owner/repository."""
-    if not isinstance(repository_url, str) or not repository_url:
+    if (not isinstance(repository_url, str) or not repository_url
+            or any(c.isspace() or c in ";?#" or ord(c) < 32 for c in repository_url)):
         raise ValueError("URL must be a valid GitHub URL")
 
     try:

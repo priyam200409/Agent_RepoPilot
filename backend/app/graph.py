@@ -114,7 +114,17 @@ def load_repository(state: AnalysisState) -> dict:
         ) from exc
 
     except ValueError as exc:
-        raise RepositoryLoadError(str(exc)) from exc
+        message = str(exc)
+        if message not in {
+            "GitHub repository not found", "Only public GitHub repositories are supported",
+            "URL must be a valid GitHub URL", "URL must point to a GitHub repository",
+            "URL contains an invalid repository name", "Repository tree is too large to analyze safely",
+        }:
+            if "file limit" in message or "content-size limit" in message:
+                message = "Repository exceeds the file or content limit. Try a smaller project."
+            else:
+                message = "Could not read the repository snapshot. Check file sizes and encoding."
+        raise RepositoryLoadError(message) from exc
 
     if not snapshot.files:
         raise RepositoryLoadError(
