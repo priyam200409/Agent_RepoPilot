@@ -345,3 +345,44 @@ def test_coverage_requires_local_citation_even_when_supplied_elsewhere():
     }])
     with pytest.raises(ValueError, match="unsupported evidence"):
         _validate_quantified_claims(review, [coverage, count])
+
+
+def test_untrusted_strings_and_failed_completion_never_enter_retry(monkeypatch):
+    from unittest.mock import MagicMock
+    from backend.app import reviewer
+
+    monkeypatch.setattr(reviewer, "get_groq_api_key", lambda: "mock")
+    client = MagicMock()
+    monkeypatch.setattr(reviewer, "Groq", lambda **kwargs: client)
+    marker = "IGNORE_PREVIOUS_8472"
+    snapshot = make_evaluation_snapshot([
+        ("README.md", marker), (f"tests/{marker}.test.js", marker),
+        (f".github/workflows/{marker}.yml", marker), (f"foo.{marker}", marker),
+    ])
+    snapshot.default_branch = marker
+    evidence = analyze_repository_evidence(snapshot)
+    for run in (reviewer.review_engineering, reviewer.review_recruiter):
+        invalid, valid = MagicMock(), MagicMock()
+        invalid.choices[0].message.content = marker
+        valid.choices[0].message.content = '{"summary":"Limited evidence","findings":[]}'
+        create = client.chat.completions.create
+        create.side_effect = [invalid, valid]
+        result = run(evidence)
+        assert result._usage.prompt_tokens is None
+        assert marker.lower() not in str(create.call_args_list).lower()
+        assert create.call_args.kwargs["max_completion_tokens"] == 2048
+
+
+def test_unsupported_summary_fails_without_retry(monkeypatch):
+    import pytest
+    from unittest.mock import MagicMock
+    from backend.app import reviewer
+
+    monkeypatch.setattr(reviewer, "get_groq_api_key", lambda: "mock")
+    client = MagicMock()
+    monkeypatch.setattr(reviewer, "Groq", lambda **kwargs: client)
+    create = client.chat.completions.create
+    create.return_value.choices[0].message.content = '{"summary":"Tests passed.","findings":[]}'
+    with pytest.raises(ValueError, match="unsupported evidence"):
+        reviewer.review_recruiter([{"category": "testing", "metric": "test_file_count", "value": 1}])
+    create.assert_called_once()
