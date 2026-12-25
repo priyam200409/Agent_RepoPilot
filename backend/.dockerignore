@@ -1,0 +1,5 @@
+**
+!requirements.lock
+!app/
+app/**
+!app/*.py
