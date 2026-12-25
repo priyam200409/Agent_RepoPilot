@@ -189,7 +189,7 @@ function FindingCard({ finding }) {
 
   return (
 
-    <article className="finding-card">
+    <article className="finding-card" id={`finding-${finding.id}`} tabIndex={-1}>
 
       <div className="finding-heading">
 
@@ -199,7 +199,7 @@ function FindingCard({ finding }) {
 
         </span>
 
-        <span className="finding-category">{finding.category}</span>
+        <span className="finding-category">{finding.category.replaceAll('_', ' ')} · {finding.id}</span>
 
       </div>
 
@@ -297,6 +297,15 @@ function Evaluations() {
   )
 }
 
+function downloadReport(report) {
+  const file = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(file)
+  link.download = 'repopilot-report.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+}
+
 function ReviewUsage({ usage }) {
   if (!usage || !Object.keys(usage).length) return null
   return <details className="usage">
@@ -344,13 +353,17 @@ function App() {
 
     setReport(null)
 
+    if (loading) return
     setLoading(true)
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 180000)
 
     try {
 
       const response = await fetch(`${API_URL}/api/analyze`, {
 
         method: 'POST',
+        signal: controller.signal,
 
         headers: { 'Content-Type': 'application/json' },
 
@@ -362,7 +375,7 @@ function App() {
 
       if (!response.ok) {
 
-        const detail = data.detail
+        const detail = data?.detail
 
         throw new Error(
 
@@ -386,7 +399,12 @@ function App() {
 
         !data.engineering_scores ||
 
-        !data.recruiter_scores
+        !data.recruiter_scores ||
+        !Array.isArray(data.engineering_review?.findings) ||
+        !Array.isArray(data.recruiter_review?.findings) ||
+        !Array.isArray(data.recommendations) ||
+        typeof data.repository_url !== 'string' ||
+        !/^https?:\/\/(?:www\.)?github\.com\/[\w.-]+\/[\w.-]+$/i.test(data.repository_url)
 
       ) {
 
@@ -395,12 +413,15 @@ function App() {
       }
 
       setReport(data)
+      requestAnimationFrame(() => document.getElementById('review-results')?.focus())
 
     } catch (err) {
 
       setError(
 
-        err instanceof TypeError
+        controller.signal.aborted
+          ? 'The browser stopped waiting after three minutes. The server may still be working.'
+          : err instanceof TypeError
 
           ? 'Could not connect to the RepoPilot API. Make sure the backend is running and CORS permits this frontend.'
 
@@ -410,6 +431,7 @@ function App() {
 
     } finally {
 
+      clearTimeout(timer)
       setLoading(false)
 
     }
@@ -469,6 +491,7 @@ function App() {
               onClick={() => {
 
                 setActiveNav(item.label)
+                if (item.label !== 'Repository Analysis') window.scrollTo(0, 0)
 
                 if (item.label === 'Repository Analysis') {
 
@@ -659,12 +682,17 @@ function App() {
                   id="repository-url"
 
                   type="url"
+                  maxLength={512}
 
                   placeholder="https://github.com/owner/repository"
 
                   value={repositoryUrl}
 
-                  onChange={(event) => setRepositoryUrl(event.target.value)}
+                  onChange={(event) => {
+                    setRepositoryUrl(event.target.value)
+                    setReport(null)
+                    setError('')
+                  }}
 
                   required
 
@@ -706,7 +734,7 @@ function App() {
 
                 <span>ⓘ</span>
 
-                Public repositories only. Repository code is never executed.
+                Public repositories up to 200 files. Groq receives selected facts. Repository code is never executed.
 
               </div>
 
@@ -752,7 +780,7 @@ function App() {
 
                 <div className="section-kicker">YOUR RESULTS</div>
 
-                <h2>Repository overview</h2>
+                <h2 id="review-results" tabIndex={-1}>Repository overview</h2>
 
               </div>
 
@@ -760,7 +788,7 @@ function App() {
 
                 <span className="online-dot" />
 
-                {report ? 'Analysis complete' : 'Awaiting analysis'}
+                {report ? 'Analysis complete' : loading ? 'Analyzing' : error ? 'Analysis failed' : 'Awaiting analysis'}
 
               </span>
 
@@ -774,7 +802,7 @@ function App() {
 
                 score={report?.overall_score}
 
-                description="Combined review score"
+                description="Average of engineering and recruiter scores"
 
               />
 
@@ -852,6 +880,10 @@ function App() {
                 </div>
 
                 <p className="repository-url">{report.repository_url}</p>
+                <div className="export-row">
+                  <p>Scores reflect static signals. Tests were not run and security was not verified.</p>
+                  <button type="button" onClick={() => downloadReport(report)}>Download JSON ↓</button>
+                </div>
                 <InspectionScope scope={report.inspection_scope} />
                 <ReviewUsage usage={report.review_usage} />
                 <AgentTrace events={report.agent_trace} />
@@ -893,7 +925,7 @@ function App() {
 
                     <h3>No findings reported</h3>
 
-                    <p>The reviewers did not return any findings for this repository.</p>
+                    <p>No findings were retained after validation. Check the inspection scope and skipped files.</p>
 
                   </div>
 
@@ -947,7 +979,11 @@ function App() {
 
                           <p>{item.action}</p>
 
-                          <small>{item.rationale}</small>
+                          <div className="source-links">
+                            {item.finding_ids.map(id => (
+                              <a key={id} href={`#finding-${id}`}>Evidence · {id}</a>
+                            ))}
+                          </div>
 
                         </div>
 
@@ -979,7 +1015,7 @@ function App() {
 
                     <div className="section-kicker">REVIEW SUMMARIES</div>
 
-                    <h2>Reviewer perspectives</h2>
+                    <h2>Snapshot summary</h2>
 
                   </div>
 
@@ -1011,7 +1047,7 @@ function App() {
 
           )}
 
-          {!report && (
+          {!report && !loading && !error && (
 
             <section className="empty-dashboard">
 

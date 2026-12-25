@@ -2634,3 +2634,15 @@
 .usage b { text-transform: capitalize; }
 .usage summary, .checks button { cursor: pointer; color: var(--accent-bright); }
 .checks button { background: transparent; border: 0; text-decoration: underline; }
+
+.export-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.export-row p { color: var(--muted); font-size: 14px; }
+.export-row button { cursor: pointer; color: var(--accent-bright); padding: 10px 14px; background: var(--surface-raised); border: 1px solid var(--border); border-radius: 8px; }
+.export-row button:hover { border-color: var(--accent); }
+
+.finding-card, #review-results { scroll-margin-top: 100px; }
+.finding-heading, .source-links { display: flex; gap: 10px; flex-wrap: wrap; }
+.source-links a { color: var(--accent-bright); font-size: 13px; padding: 8px 0; }
+.finding-card:target { border-color: var(--accent); }
+.finding-card, .recommendation-content, .repository-url { min-width: 0; overflow-wrap: anywhere; }
+.evidence-item, .evidence-item code { font-size: 12px; line-height: 1.6; }
