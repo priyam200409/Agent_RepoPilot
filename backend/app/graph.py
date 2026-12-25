@@ -1,4 +1,5 @@
 
+import re
 from datetime import datetime, timezone
 from time import perf_counter
 from typing import TypedDict
@@ -16,6 +17,7 @@ from backend.app.reviewer import review_engineering, review_recruiter
 from backend.app.schemas import (
     AnalysisReport,
     EvidenceReference,
+    Finding,
     Priority,
     ReviewResult,
     ReviewScores,
@@ -145,8 +147,72 @@ def check_node(name: str):
     return run
 
 
+def _report_review(review, facts, role):
+    """Keep checklist observations precise and avoid repeating them across roles."""
+    by_metric = {item["metric"]: item for item in facts}
+    setup = by_metric.get("test_setup")
+    readme = by_metric.get("root_readme_inspected")
+    ci_marker_only = bool(setup and setup["value"] == {
+        "config": False, "package_script": False, "ci_command_marker": True
+    })
+    missing_guide = bool(readme and readme["value"] is False)
+    kept = []
+    changed = False
+    for finding in review.findings:
+        metrics = {ref.metric for ref in finding.evidence}
+        text = " ".join((finding.title, finding.explanation, finding.recommendation))
+        if (
+            metrics <= {"configuration_count", "analyzable_file_count"}
+            or _unsupported_inference(text)
+            or (ci_marker_only and metrics == {"test_setup"})
+            or metrics == {"root_readme_inspected"}
+        ):
+            changed = True
+            continue
+        kept.append(finding)
+
+    used = {f.id for f in kept}
+    if (len(kept) < 3 and role == "engineering" and ci_marker_only
+            and not any(f.category == "testing" for f in kept)):
+        kept.append(Finding(
+            id=next(f"ENG-SETUP-{i}" for i in range(3) if f"ENG-SETUP-{i}" not in used), category="testing", severity="low",
+            title="Make the local test command easy to find",
+            explanation="A test command was detected in CI. The snapshot showed no "
+                        "recognized test configuration or package test script.",
+            recommendation="Check that contributors can run the CI test command locally "
+                           "and document it if needed.",
+            evidence=[setup],
+        ))
+    if (len(kept) < 3 and role == "recruiter" and missing_guide
+            and not any(f.category == "documentation" for f in kept)):
+        kept.append(Finding(
+            id=next(f"REC-README-{i}" for i in range(3) if f"REC-README-{i}" not in used), category="documentation", severity="medium",
+            title="Check the root README.md",
+            explanation="The inspected files did not include a root README.md. "
+                        "Documentation may exist elsewhere or in skipped files.",
+            recommendation="Check skipped files first. If the project lacks a root guide, "
+                           "add a short overview, setup instructions and a usage example.",
+            evidence=[readme],
+        ))
+    summary = review.summary
+    if changed or kept != review.findings or _unsupported_inference(summary):
+        summary = (" · ".join(f.title for f in kept)
+                   if kept else "No actionable findings were verified for this review.")
+    return review.model_copy(update={"summary": summary, "findings": kept})
+
+
+def _unsupported_inference(text):
+    return bool(re.search(
+        r"\b(?:basic|some|limited|good|high|poor|low|adequate|strong|extensive|minimal)"
+        r"\s+(?:test|code) coverage\b|\b(?:minimal|weak|limited|poor) ci\b"
+        r"|\b(?:rely|relies|relying) (?:only|solely) on (?:a )?ci\b",
+        text, re.I,
+    ))
+
+
 def engineering_review(state: AnalysisState) -> dict:
     review = review_engineering(state["evidence"])
+    review = _report_review(review, state["evidence"], "engineering")
     return {
         "review_usage": {**state.get("review_usage", {}), "engineering": review._usage}
         if review._usage else state.get("review_usage", {}),
@@ -161,6 +227,7 @@ def engineering_review(state: AnalysisState) -> dict:
 
 def recruiter_review(state: AnalysisState) -> dict:
     review = review_recruiter(state["evidence"])
+    review = _report_review(review, state["evidence"], "recruiter")
     return {
         "review_usage": {**state.get("review_usage", {}), "recruiter": review._usage}
         if review._usage else state.get("review_usage", {}),

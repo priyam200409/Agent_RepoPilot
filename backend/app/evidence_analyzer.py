@@ -105,6 +105,11 @@ def structure_evidence(snapshot: RepositorySnapshot) -> list[dict]:
     ]
 
     evidence.extend(_documentation_evidence(paths))
+    evidence.append({
+        "category": "documentation",
+        "metric": "root_readme_inspected",
+        "value": any(path.as_posix().lower() == "readme.md" for path in paths),
+    })
     evidence.extend(_dependency_evidence(paths))
     tests = _testing_evidence(paths)
     evidence.extend(tests)

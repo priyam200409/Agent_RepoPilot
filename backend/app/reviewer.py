@@ -142,6 +142,9 @@ def _run_review(
     system_prompt = (
         f"You are a careful {reviewer_name} reviewer. "
         "Use only these selected facts. Omitted facts are unknown. "
+        "One CI file can run many checks. Never infer CI quality from file count. "
+        "Test files do not measure coverage. File counts cannot establish missing docs. "
+        "Leave root README absence and test setup flags to the checklist. "
         "Give at most three concise findings. "
         f"Available categories: {json.dumps(categories)}. "
         "Copy each finding.category exactly from an evidence item cited in that finding. "

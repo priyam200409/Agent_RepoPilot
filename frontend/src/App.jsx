@@ -175,6 +175,16 @@ function ScoreCard({ label, score, description }) {
 
 }
 
+function evidenceText(value) {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (value && typeof value === 'object') {
+    return Object.entries(value).map(([key, item]) =>
+      key.replaceAll('_', ' ') + ' — ' + evidenceText(item)
+    ).join(' · ')
+  }
+  return String(value)
+}
+
 function FindingCard({ finding }) {
 
   return (
@@ -207,18 +217,8 @@ function FindingCard({ finding }) {
 
             <div className="evidence-item" key={`${item.category}-${item.metric}-${index}`}>
 
-              <code>{item.metric}</code>
-
-              <span>{String(
-
-                typeof item.value === 'object'
-
-                  ? JSON.stringify(item.value)
-
-                  : item.value,
-
-              )}</span>
-
+              <code>{item.metric.replaceAll('_', ' ')}</code>
+              <span>{evidenceText(item.value)}</span>
             </div>
 
           ))}

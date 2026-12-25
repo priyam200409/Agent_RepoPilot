@@ -339,3 +339,52 @@ def test_github_limit_only_reports_validated_retry_details(headers, expected):
     message = _rate_limit_message(headers)
     assert expected in message
     assert "untrusted" not in message
+
+
+def test_report_avoids_count_inferences_and_duplicate_setup_actions(monkeypatch):
+    from backend.app.github_loader import RepositoryFile, RepositorySnapshot
+    from backend.app.evidence_analyzer import analyze_repository_evidence
+
+    snapshot = RepositorySnapshot("demo", "sample", "main", [
+        RepositoryFile(".github/workflows/ci.yml", 15, "run: npm test"),
+        RepositoryFile("app.test.js", 5, "test()"),
+        RepositoryFile("frontend/README.md", 4, "Demo"),
+    ])
+    facts = {item["metric"]: item for item in analyze_repository_evidence(snapshot)}
+    assert facts["root_readme_inspected"]["value"] is False
+
+    def response(role):
+        third = "static_hygiene" if role == "ENG" else "analyzable_file_count"
+        metrics = ["configuration_count", "test_setup", third]
+        return ReviewResult(summary="Basic test coverage and minimal CI.", findings=[
+            dict(id=f"{role}-{i}", category=facts[key]["category"], severity="low",
+                 title=key, explanation="Observed in snapshot.", evidence=[facts[key]],
+                 recommendation="Check the project.")
+            for i, key in enumerate(metrics)
+        ])
+
+    monkeypatch.setattr("backend.app.graph.build_repository_snapshot", lambda _: snapshot)
+    with (
+        patch("backend.app.graph.review_engineering", return_value=response("ENG")),
+        patch("backend.app.graph.review_recruiter", return_value=response("REC")),
+    ):
+        report = analysis_graph.invoke({"repository_url": "https://github.com/demo/sample"})["report"]
+    reviews = [report["engineering_review"], report["recruiter_review"]]
+    findings = [f for review in reviews for f in review["findings"]]
+    assert sorted(f["evidence"][0]["metric"] for f in findings) == [
+        "root_readme_inspected", "static_hygiene", "test_setup"
+    ]
+    assert all("basic test coverage" not in r["summary"].lower() for r in reviews)
+    assert all("minimal ci" not in r["summary"].lower() for r in reviews)
+    assert len(report["recommendations"]) == 3
+    assert {a["finding_ids"][0] for a in report["recommendations"]} == {f["id"] for f in findings}
+
+
+def test_root_readme_signal_is_explicit_when_inspected():
+    from backend.app.github_loader import RepositoryFile, RepositorySnapshot
+    from backend.app.evidence_analyzer import structure_evidence
+
+    facts = structure_evidence(RepositorySnapshot("demo", "sample", "main", [
+        RepositoryFile("Readme.md", 0, "")
+    ]))
+    assert any(f["metric"] == "root_readme_inspected" and f["value"] is True for f in facts)
