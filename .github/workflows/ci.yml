@@ -18,10 +18,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
           cache: pip
@@ -50,10 +50,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "24"
           cache: npm
@@ -74,10 +74,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
 
@@ -88,7 +88,7 @@ jobs:
         run: pip-audit -r backend/requirements.lock
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "24"
 
@@ -106,12 +106,55 @@ jobs:
     needs: [backend-tests, dependency-audit]
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Build and check API without provider keys
+        shell: bash
         run: |
-          set -eu
+          set -euo pipefail
           docker build -t repopilot-api backend
-          docker run --rm -d --name api -p 127.0.0.1:8000:8000 repopilot-api
-          trap 'docker stop api || true' EXIT
-          curl -fsS --retry 10 --retry-delay 2 --retry-connrefused http://127.0.0.1:8000/api/health
-          curl -fsS http://127.0.0.1:8000/api/evaluations | python -c 'import json,sys; d=json.load(sys.stdin); assert d["passed"] == d["total"] > 0'
+          docker run -d --name api -p 127.0.0.1:8000:8000 repopilot-api
+          cleanup() {
+            result=$?
+            if (( result != 0 )); then
+              docker logs --tail 100 api || true
+            fi
+            docker rm -f api >/dev/null || true
+            exit "$result"
+          }
+          trap cleanup EXIT
+
+          deadline=$((SECONDS + 90))
+          while true; do
+            state=$(docker inspect --format '{{.State.Status}}/{{.State.Health.Status}}' api)
+            case "$state" in
+              running/healthy) break ;;
+              running/starting) ;;
+              *) echo "Unexpected container state: $state"; exit 1 ;;
+            esac
+            if (( SECONDS >= deadline )); then
+              echo "API did not become healthy within 90 seconds"
+              exit 1
+            fi
+            sleep 2
+          done
+
+          probe() {
+            curl -fsS --connect-timeout 3 --max-time 15 --retry 2 --retry-delay 2 \
+              --retry-all-errors --output "$2" "http://127.0.0.1:8000/api/$1"
+          }
+          probe health "$RUNNER_TEMP/health.json"
+          probe evaluations "$RUNNER_TEMP/evaluations.json"
+          python3 - "$RUNNER_TEMP" <<'PYTHON'
+          import json, sys
+          from pathlib import Path
+          folder = Path(sys.argv[1])
+          if json.loads((folder / "health.json").read_text()).get("status") != "ok":
+              sys.exit("Health check failed")
+          report = json.loads((folder / "evaluations.json").read_text())
+          cases = report["cases"]
+          if not cases or len(cases) != report["total"] or report["passed"] != len(cases):
+              sys.exit("Evaluation totals failed")
+          if any(case["status"] != "pass" for case in cases):
+              sys.exit("An evaluation failed")
+          print(f"{report['suite']} passed all {len(cases)} checks")
+          PYTHON
