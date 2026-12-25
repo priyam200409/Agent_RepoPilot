@@ -386,3 +386,20 @@ def test_unsupported_summary_fails_without_retry(monkeypatch):
     with pytest.raises(ValueError, match="unsupported evidence"):
         reviewer.review_recruiter([{"category": "testing", "metric": "test_file_count", "value": 1}])
     create.assert_called_once()
+
+
+def test_offline_suite_is_reproducible_and_passes():
+    from backend.app.evaluations import run_evaluations
+
+    result = run_evaluations()
+    assert result == run_evaluations()
+    assert result["total"] == 11
+    assert [c for c in result["cases"] if c["status"] != "pass"] == []
+
+
+def test_evaluation_reports_regression(monkeypatch):
+    from backend.app import evaluations
+
+    monkeypatch.setattr(evaluations, "parse_github_url", lambda url: ("owner", "repo"))
+    result = evaluations.run_evaluations()
+    assert result["passed"] == result["total"] - 1

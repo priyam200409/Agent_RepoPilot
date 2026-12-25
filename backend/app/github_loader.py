@@ -247,6 +247,10 @@ def fetch_repository_tree(
             "Invalid repository tree response from GitHub"
         ) from exc
 
+    return validate_tree(data)
+
+
+def validate_tree(data):
     if not isinstance(data, dict):
         raise ValueError("Invalid repository tree response from GitHub")
 

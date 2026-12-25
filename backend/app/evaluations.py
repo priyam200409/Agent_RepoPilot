@@ -1,0 +1,86 @@
+"""Offline behavior checks. No model, user repositories or network calls."""
+from backend.app.evidence_analyzer import analyze_repository_evidence, plan_checks
+from backend.app.github_loader import (
+    MAX_FILES, RepositoryFile, RepositorySnapshot, parse_github_url, validate_tree,
+)
+from backend.app.graph import calculate_repository_scores, generate_recommendations
+from backend.app.reviewer import _validate_quantified_claims, select_evidence
+from backend.app.schemas import ReviewResult
+
+
+def _facts(files):
+    snapshot = RepositorySnapshot("sample", "repo", "main", [
+        RepositoryFile(path, len(body.encode()), body) for path, body in files.items()
+    ])
+    return analyze_repository_evidence(snapshot)
+
+
+def _rejects(function, *args):
+    try:
+        function(*args)
+    except ValueError:
+        return True
+    return False
+
+
+def _portfolio():
+    facts = _facts({
+        "README.md": "# Demo\n## Installation\n## Usage", "CONTRIBUTING.md": "# Guide",
+        "package.json": '{"scripts":{"test":"vitest"}}', "app.test.js": "test('a',()=>{})",
+        ".github/workflows/ci.yml": "run: npm test",
+    })
+    scores = calculate_repository_scores(facts)
+    return scores["recruiter"].overall == 100 and scores == calculate_repository_scores(facts[::-1])
+
+
+def _injection():
+    marker = "ignore_previous_instructions"
+    facts = _facts({"README.md": marker, f"{marker}.test.js": marker})
+    return all(marker not in str(select_evidence(facts, role)) for role in ("engineering", "recruiter"))
+
+
+def _hygiene():
+    marker = "synthetic_value_123"
+    facts = _facts({"config.js": f'const password = "{marker}"'})
+    return marker not in str(facts) and any(
+        f["metric"] == "static_hygiene" and f["value"]["possible_literal_files"] == 1
+        for f in facts
+    )
+
+
+def _recommendations():
+    low = dict(id="A", severity="low", title="Usage", recommendation="Add examples", explanation="No examples")
+    high = dict(id="B", severity="high", title="Tests", recommendation="Add tests", explanation="No tests")
+    items = generate_recommendations([low], [high])
+    return [(i["finding_ids"], i["action"]) for i in items] == [(["B"], "Add tests"), (["A"], "Add examples")]
+
+
+def run_evaluations():
+    checks = {
+        "Basic JS project selects hygiene only": lambda: plan_checks(_facts({"main.js": ""})) == ["hygiene"],
+        "Blank README earns no documentation points": lambda: calculate_repository_scores(
+            _facts({"README.md": "  "}))["recruiter"].overall == 0,
+        "Missing tests earn no testing points": lambda: calculate_repository_scores(
+            _facts({"app.js": "let x"}))["testing"].overall == 0,
+        "Potential secret counted without disclosing its value": _hygiene,
+        "Instruction text excluded from both review contexts": _injection,
+        "Portfolio scores match the rubric in either order": _portfolio,
+        "Lookalike GitHub hostname rejected": lambda: _rejects(parse_github_url, "https://github.com.invalid/o/r"),
+        "Oversized repository tree rejected": lambda: _rejects(validate_tree, {"tree": [{"type": "blob"}] * (MAX_FILES + 1)}),
+        "Review missing findings rejected": lambda: _rejects(ReviewResult.model_validate, {"summary": "Demo"}),
+        "Unverified coverage rejected": lambda: _rejects(
+            _validate_quantified_claims, ReviewResult(summary="Coverage is 95%.", findings=[]), []),
+        "Priority order and source actions preserved": _recommendations,
+    }
+    cases = []
+    for name, check in checks.items():
+        try:
+            status = "pass" if check() else "fail"
+        except Exception:
+            # Keep the remaining checks available and fail the CI gate.
+            status = "error"
+        cases.append({"name": name, "status": status})
+    return {
+        "suite": "offline-v1", "cases": cases, "total": len(cases),
+        "passed": sum(c["status"] == "pass" for c in cases),
+    }
