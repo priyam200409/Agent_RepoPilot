@@ -83,7 +83,7 @@ class ReviewUsage(ContractModel):
 class ReviewResult(ContractModel):
     _usage: ReviewUsage | None = PrivateAttr(default=None)
     summary: str = Field(min_length=1)
-    findings: list[Finding]
+    findings: list[Finding] = Field(max_length=3)
 
 
 def _evidence_key(reference: EvidenceReference) -> tuple[str, str, str]:

@@ -329,3 +329,19 @@ def test_usage_includes_repair_attempt(monkeypatch):
         "attempts": 2, "evidence_items": 1, "prompt_tokens": 40, "completion_tokens": 20
     }
     assert "review_usage" not in result.model_dump()
+
+
+def test_coverage_requires_local_citation_even_when_supplied_elsewhere():
+    import pytest
+    from backend.app.reviewer import _validate_quantified_claims
+    from backend.app.schemas import ReviewResult
+
+    coverage = {"category": "testing", "metric": "test_coverage_percentage", "value": 90}
+    count = {"category": "testing", "metric": "test_file_count", "value": 1}
+    review = ReviewResult(summary="Review", findings=[{
+        "id": "ENG-001", "category": "testing", "severity": "info",
+        "title": "Testing", "explanation": "Coverage is 90 percent.",
+        "recommendation": "Monitor coverage.", "evidence": [count]
+    }])
+    with pytest.raises(ValueError, match="unsupported evidence"):
+        _validate_quantified_claims(review, [coverage, count])
