@@ -241,6 +241,73 @@ function FindingCard({ finding }) {
 
 }
 
+function Evaluations() {
+  const [result, setResult] = useState(null)
+  const [attempt, retry] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 10000)
+    let active = true
+    async function load() {
+      try {
+        const response = await fetch(`${API_URL}/api/evaluations`, { signal: controller.signal })
+        const data = await response.json()
+        if (!response.ok || !Array.isArray(data?.cases) || !data.cases.length ||
+            data.cases.length !== data.total ||
+            !data.cases.every(c => typeof c?.name === 'string' && ['pass', 'fail', 'error'].includes(c.status)) ||
+            data.passed !== data.cases.filter(c => c.status === 'pass').length) {
+          throw new Error()
+        }
+        if (active) setResult(data)
+      } catch {
+        if (active) setResult(false)
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    load()
+    return () => {
+      active = false
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [attempt])
+
+  return (
+    <section className="section-block checks" aria-live="polite">
+      <div className="section-kicker">OFFLINE EVALUATIONS</div>
+      <h1>Agent checks</h1>
+      <p>Fixed examples test this build’s rules and scoring. These checks do not measure live AI accuracy or assess your repository.</p>
+      {result === null && <p role="status">Loading results…</p>}
+      {result === false && (
+        <p role="alert">Results unavailable. <button onClick={() => { setResult(null); retry(attempt + 1) }}>Retry</button></p>
+      )}
+      {result && <>
+        <h2>{result.passed} of {result.total} checks passed</h2>
+        <progress value={result.passed} max={result.total} aria-label="Passed checks" />
+        <ul>{result.cases.map(item => (
+          <li key={item.name}>
+            <span>{item.name}</span>
+            <strong data-status={item.status}>{item.status}</strong>
+          </li>
+        ))}</ul>
+      </>}
+    </section>
+  )
+}
+
+function ReviewUsage({ usage }) {
+  if (!usage || !Object.keys(usage).length) return null
+  return <details className="usage">
+    <summary>AI usage by reviewer</summary>
+    {Object.entries(usage).map(([role, stats]) => (
+      <p key={role}><b>{role}</b> · {stats.evidence_items} facts · attempts {stats.attempts} ·
+        input tokens {stats.prompt_tokens ?? 'unknown'} · output tokens {stats.completion_tokens ?? 'unknown'}</p>
+    ))}
+  </details>
+}
+
 function App() {
 
   const [repositoryUrl, setRepositoryUrl] = useState('')
@@ -329,8 +396,6 @@ function App() {
 
       setReport(data)
 
-      setActiveNav('Overview')
-
     } catch (err) {
 
       setError(
@@ -407,13 +472,13 @@ function App() {
 
                 if (item.label === 'Repository Analysis') {
 
-                  document.getElementById('repository-form')?.scrollIntoView({
+                  requestAnimationFrame(() => document.getElementById('repository-form')?.scrollIntoView({
 
                     behavior: 'smooth',
 
                     block: 'center',
 
-                  })
+                  }))
 
                 }
 
@@ -524,6 +589,7 @@ function App() {
 
         <div className="page-content">
 
+          {activeNav === 'Evaluations' ? <Evaluations /> : <>
           <section className="welcome-section">
 
             <div>
@@ -787,6 +853,7 @@ function App() {
 
                 <p className="repository-url">{report.repository_url}</p>
                 <InspectionScope scope={report.inspection_scope} />
+                <ReviewUsage usage={report.review_usage} />
                 <AgentTrace events={report.agent_trace} />
 
               </section>
@@ -990,6 +1057,7 @@ function App() {
 
           )}
 
+          </>}
           <footer className="page-footer">
 
             <span>RepoPilot <span className="footer-separator">/</span> AI Repository Intelligence</span>

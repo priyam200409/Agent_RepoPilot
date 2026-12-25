@@ -2616,3 +2616,15 @@
 @media (max-width: 1200px) {
   .score-grid .score-card:first-child { grid-column: 1 / -1; }
 }
+
+.checks h1, .checks h2 { margin: 12px 0; }
+.checks p, .usage p { color: var(--muted); line-height: 1.65; margin: 12px 0; }
+.checks progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.checks ul { list-style: none; padding: 0; }
+.checks li { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.checks strong { text-transform: uppercase; color: var(--red); font-size: 13px; }
+.checks strong[data-status="pass"] { color: var(--green); }
+.usage { margin: 16px 0; font-size: 14px; }
+.usage b { text-transform: capitalize; }
+.usage summary, .checks button { cursor: pointer; color: var(--accent-bright); }
+.checks button { background: transparent; border: 0; text-decoration: underline; }
