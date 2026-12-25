@@ -403,3 +403,18 @@ def test_evaluation_reports_regression(monkeypatch):
     monkeypatch.setattr(evaluations, "parse_github_url", lambda url: ("owner", "repo"))
     result = evaluations.run_evaluations()
     assert result["passed"] == result["total"] - 1
+
+
+def test_limited_wording_cannot_bypass_evidence_category():
+    import pytest
+    from backend.app.reviewer import _validate_evidence_grounding
+    from backend.app.schemas import ReviewResult
+
+    fact = {"category": "repository", "metric": "analyzable_file_count", "value": 3}
+    review = ReviewResult(summary="Review", findings=[{
+        "id": "ENG-001", "category": "documentation", "severity": "medium",
+        "title": "Limited documentation evidence", "explanation": "No setup guide.",
+        "recommendation": "Add documentation.", "evidence": [fact],
+    }])
+    with pytest.raises(ValueError, match="unrelated finding category"):
+        _validate_evidence_grounding(review, [fact], "engineering")

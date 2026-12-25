@@ -203,9 +203,9 @@ def test_engineering_reviewer_validates_groq_response():
             "findings": [
                 {
                     "id": "ENG-001",
-                    "category": "documentation",
+                    "category": "repository",
                     "severity": "medium",
-                    "title": "Limited documentation evidence",
+                    "title": "Limited repository evidence",
                     "explanation": "The evidence set is small.",
                     "evidence": [
                         {
@@ -550,3 +550,52 @@ def test_quantified_claim_validator_allows_percentage_with_matching_unrelated_ev
     ]
 
     _validate_quantified_claims(review, evidence)
+
+
+def _recruiter_response(category, fact):
+    response = MagicMock()
+    response.usage.prompt_tokens = 100
+    response.usage.completion_tokens = 30
+    response.choices[0].message.content = json.dumps({
+        "summary": "A README is present.",
+        "findings": [{
+            "id": "REC-001", "category": category, "severity": "info",
+            "title": "README detected", "explanation": "The README is nonempty.",
+            "evidence": [fact], "recommendation": "Keep setup steps current.",
+        }],
+    })
+    return response
+
+
+def test_recruiter_repairs_category_once_without_replaying_model_text():
+    fact = {"category": "documentation", "metric": "readme_nonempty", "value": True}
+    with patch("backend.app.reviewer.get_groq_api_key", return_value="mock"), patch(
+        "backend.app.reviewer.Groq"
+    ) as groq:
+        create = groq.return_value.chat.completions.create
+        create.side_effect = [
+            _recruiter_response("untrusted_label", fact),
+            _recruiter_response("documentation", fact),
+        ]
+        result = review_recruiter([fact])
+    assert result.findings[0].category == "documentation"
+    assert result._usage.attempts == create.call_count == 2
+    assert result._usage.prompt_tokens == 200
+    assert result._usage.completion_tokens == 60
+    messages = create.call_args.kwargs["messages"]
+    assert "untrusted_label" not in str(messages)
+    assert "category mismatch" in messages[-1]["content"]
+
+
+@pytest.mark.parametrize("invented, attempts", [(False, 2), (True, 1)])
+def test_recruiter_rejects_persistent_mismatch_or_invented_fact(invented, attempts):
+    fact = {"category": "documentation", "metric": "readme_nonempty", "value": True}
+    cited = {**fact, "value": False} if invented else fact
+    with patch("backend.app.reviewer.get_groq_api_key", return_value="mock"), patch(
+        "backend.app.reviewer.Groq"
+    ) as groq:
+        create = groq.return_value.chat.completions.create
+        create.return_value = _recruiter_response("portfolio", cited)
+        with pytest.raises(ValueError, match="unsupported evidence"):
+            review_recruiter([fact])
+    assert create.call_count == attempts
