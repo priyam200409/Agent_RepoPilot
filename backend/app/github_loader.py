@@ -2,6 +2,8 @@ import base64
 import binascii
 import re
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from urllib.parse import quote, urlparse
@@ -11,6 +13,8 @@ import httpx
 from backend.app.config import get_github_token
 
 
+BLOB_WORKERS = 3
+LOAD_SECONDS = 90
 MAX_FILES = 200
 MAX_FILE_SIZE = 100 * 1024
 MAX_TOTAL_CONTENT_SIZE = 2 * 1024 * 1024
@@ -443,11 +447,12 @@ def fetch_file_content(
 def build_repository_snapshot(repository_url: str) -> RepositorySnapshot:
     """Build a bounded snapshot containing analyzable repository files."""
     owner, repository = parse_github_url(repository_url)
-    with httpx.Client(follow_redirects=False, limits=httpx.Limits(max_connections=1)) as client:
+    with httpx.Client(follow_redirects=False, limits=httpx.Limits(max_connections=BLOB_WORKERS)) as client:
         return _load_snapshot(owner, repository, client)
 
 
 def _load_snapshot(owner: str, repository: str, client: httpx.Client) -> RepositorySnapshot:
+    deadline = monotonic() + LOAD_SECONDS
     metadata = fetch_repository_metadata(owner, repository, client=client)
 
     tree = fetch_repository_tree(
@@ -461,48 +466,53 @@ def _load_snapshot(owner: str, repository: str, client: httpx.Client) -> Reposit
     files: list[RepositoryFile] = []
     total_content_size = 0
 
-    # Cache verified content only within this public snapshot.
-    blobs: dict[str, str] = {}
-    for file in tree:
-        reason = skip_reason(file)
+    # Keep results in tree order. Limit both workers and queued downloads.
+    candidates = []
+    for item in tree:
+        reason = skip_reason(item)
         if reason:
             skipped[reason] += 1
-            continue
-        remaining_size = MAX_TOTAL_CONTENT_SIZE - total_content_size
-
-        if remaining_size <= 0:
-            skipped["budget"] += 1
-            continue
-
-        revision = file.get("sha")
-        if revision and revision in blobs:
-            content = blobs[revision]
         else:
-            content = fetch_file_content(
-                metadata["owner"], metadata["repository"], file["path"],
-                revision, client=client,
-            )
-            if revision:
-                blobs[revision] = content
+            candidates.append(item)
 
-        # Repeated paths still consume their full decoded byte count.
-        actual_size = len(content.encode("utf-8"))
+    blobs = {}
+    with ThreadPoolExecutor(max_workers=BLOB_WORKERS) as workers:
+        cursor = 0
+        while cursor < len(candidates):
+            remaining = MAX_TOTAL_CONTENT_SIZE - total_content_size
+            if remaining <= 0:
+                skipped["budget"] += len(candidates) - cursor
+                break
+            if monotonic() >= deadline:
+                raise httpx.ReadTimeout("GitHub loading budget exhausted")
+            batch = []
+            reserved = 0
+            for item in candidates[cursor:cursor + BLOB_WORKERS]:
+                if batch and reserved + item["size"] > remaining:
+                    break
+                reserved += item["size"]
+                sha = item.get("sha")
+                future = blobs.get(sha) if sha else None
+                if future is None:
+                    future = workers.submit(
+                        fetch_file_content, metadata["owner"], metadata["repository"],
+                        item["path"], sha, client=client,
+                    )
+                    if sha:
+                        blobs[sha] = future
+                batch.append((item, future))
 
-        if actual_size > remaining_size:
-            raise ValueError(
-                "Repository exceeds the total content-size limit "
-                f"of {MAX_TOTAL_CONTENT_SIZE} bytes"
-            )
-
-        files.append(
-            RepositoryFile(
-                path=file["path"],
-                size=actual_size,
-                content=content,
-            )
-        )
-
-        total_content_size += actual_size
+            for item, future in batch:
+                content = future.result()
+                if monotonic() >= deadline:
+                    raise httpx.ReadTimeout("GitHub loading budget exhausted")
+                size = len(content.encode("utf-8"))
+                total_content_size += size
+                if total_content_size > MAX_TOTAL_CONTENT_SIZE:
+                    raise ValueError("Repository exceeds the total content-size limit "
+                                     f"of {MAX_TOTAL_CONTENT_SIZE} bytes")
+                files.append(RepositoryFile(path=item["path"], size=size, content=content))
+            cursor += len(batch)
 
     return RepositorySnapshot(
         owner=metadata["owner"],

@@ -488,3 +488,20 @@ def test_snapshot_reuses_one_client_and_only_verified_blobs(monkeypatch):
     with pytest.raises(ValueError, match="total content-size limit"):
         loader.build_repository_snapshot(url)
     assert len(requests) == 6 and len(clients) == 2 and clients[1].is_closed
+
+
+def test_parallel_blobs_preserve_order(monkeypatch):
+    from threading import Barrier
+    gate = Barrier(3, timeout=4)
+    monkeypatch.setattr(loader, "fetch_repository_metadata", lambda *a, **kw: {
+        "owner": "o", "repository": "r", "default_branch": "main"})
+    monkeypatch.setattr(loader, "fetch_repository_tree", lambda *a, **kw: [
+        {"path": f"{i}.py", "size": 1, "sha": str(i)*40} for i in range(3)])
+
+    def read(owner, repo, path, sha, *, client):
+        gate.wait()
+        return path[0]
+
+    monkeypatch.setattr(loader, "fetch_file_content", read)
+    result = loader.build_repository_snapshot("https://github.com/o/r")
+    assert [file.content for file in result.files] == ["0", "1", "2"]
