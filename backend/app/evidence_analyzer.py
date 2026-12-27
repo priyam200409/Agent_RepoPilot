@@ -55,7 +55,8 @@ README_MARKERS = {
         "install",
         "getting started",
         "setup",
-        "set up",
+        "set up", "try it locally", "local development", "local setup",
+        "installation and setup", "installation guide", "run locally",
     ),
     "usage": (
         "usage",
@@ -63,18 +64,18 @@ README_MARKERS = {
         "example",
         "examples",
         "quick start",
-        "quickstart",
+        "quickstart", "how to run", "running the app", "usage examples",
     ),
     "features": (
         "features",
         "key features",
-        "functionality",
+        "functionality", "core features", "project features",
     ),
     "testing": (
         "testing",
         "run tests",
         "running tests",
-        "test suite",
+        "test suite", "how to run tests", "running the tests",
     ),
 }
 
@@ -169,7 +170,26 @@ def _readme_evidence(snapshot: RepositorySnapshot) -> list[dict]:
                 fence = None
         elif fence is None:
             lines.append(line)
-    headings = {re.sub(r"^#{1,6}\s+", "", line).strip(" :#") for line in lines}
+    headings = set()
+    # Match whole standalone labels, including decorated plain-text READMEs.
+    labels = {
+        re.sub(r"^[^\w]+", "", line).strip(" *:#_").replace(" & ", " and ")
+        for line in lines
+    }
+    for i, line in enumerate(lines):
+        atx = re.match(r"^#{1,6}\s+(.+)", line)
+        if atx:
+            title = atx.group(1)
+        elif i and re.fullmatch(r"=+|-+", line) and lines[i - 1]:
+            title = lines[i - 1]
+        else:
+            continue
+        title = re.sub(r"^[^a-z0-9]+", "", title)
+        title = re.sub(r"^\d+[.)]\s*", "", title)
+        title = title.strip(" *:#_").replace(" & ", " and ")
+        headings.add(title)
+        if title in {"installation and usage", "setup and usage", "installation & usage"}:
+            headings.update({"installation", "usage"})
 
     evidence = [
         {
@@ -185,12 +205,12 @@ def _readme_evidence(snapshot: RepositorySnapshot) -> list[dict]:
         {
             "category": "documentation",
             "metric": "readme_has_heading",
-            "value": any(
-                re.match(r"^#{1,6}\s+\S", line) for line in lines
-            ),
+            "value": bool(headings),
         },
     ]
 
+    if labels & {"installation and usage", "setup and usage"}:
+        labels.update({"installation", "usage"})
     for section, phrases in README_MARKERS.items():
         evidence.append(
             {
@@ -199,7 +219,7 @@ def _readme_evidence(snapshot: RepositorySnapshot) -> list[dict]:
                 "value": {
                     "section": section,
                     "detected": any(
-                        phrase in headings for phrase in phrases
+                        phrase in headings or phrase in labels for phrase in phrases
                     ),
                 },
             }

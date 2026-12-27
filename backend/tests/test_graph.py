@@ -388,3 +388,21 @@ def test_root_readme_signal_is_explicit_when_inspected():
         RepositoryFile("Readme.md", 0, "")
     ]))
     assert any(f["metric"] == "root_readme_inspected" and f["value"] is True for f in facts)
+
+
+def test_configured_tests_without_ci_do_not_require_a_package_script():
+    from backend.app.graph import _report_review
+    from backend.app.schemas import ReviewResult
+
+    facts = [{"category": "testing", "metric": "test_setup", "value": {
+        "config": True, "package_script": False, "ci_command_marker": False,
+    }}]
+    review = ReviewResult(summary="Example", findings=[dict(
+        id="REC-001", category="testing", severity="low", title="Test setup",
+        explanation="Test configuration present.", recommendation="Add a package script.",
+        evidence=facts,
+    )])
+    result = _report_review(review, facts, "recruiter").findings[0]
+    assert "CI" in result.recommendation
+    assert "package script" not in result.recommendation
+    assert result.evidence == review.findings[0].evidence

@@ -177,6 +177,51 @@ def _report_review(review, facts, role):
             or metrics == {"root_readme_inspected"}
         ):
             continue
+        if metrics == {"test_setup"} and setup:
+            signals = setup["value"]
+            if signals.get("config") and signals.get("ci_command_marker") is False:
+                finding = finding.model_copy(update={
+                    "title": "Check how tests run in CI",
+                    "explanation": "A test configuration was detected. No recognized CI test command was found in the inspected files.",
+                    "recommendation": "Check the existing CI steps for your test runner. If tests are not automated, add the verified local test command to CI.",
+                })
+        if metrics == {"static_hygiene"}:
+            flags = by_metric["static_hygiene"]["value"]
+            if (flags.get("root_gitignore") is True and flags.get("tracked_env") is False
+                    and flags.get("possible_literal_files") == 0 and flags.get("security_policy") is False):
+                lock = flags.get("dependency_lock") is False
+                finding = finding.model_copy(update={
+                    "title": "Check security reporting and dependency locking" if lock else "Check security reporting guidance",
+                    "explanation": "The snapshot did not show a recognized security policy"
+                                   + (" or dependency lock file." if lock else "."),
+                    "recommendation": "Check for an organization-wide policy before adding SECURITY.md."
+                                      + (" Verify dependency pins and add a lock file if needed." if lock else ""),
+                })
+        # A missing heading is not proof that instructions are absent.
+        if "readme_section_marker" in metrics:
+            if role != "recruiter":
+                continue
+            markers = [fact for fact in facts if fact["metric"] == "readme_section_marker"
+                       and fact["value"]["detected"] is False]
+            if not markers or any(f.title == "Check README navigation" for f in kept):
+                continue
+            labels = ", ".join(m["value"]["section"] for m in markers)
+            finding = Finding(
+                id=finding.id, category="documentation", severity="low",
+                title="Check README navigation",
+                explanation=f"Unrecognized headings in the inspected sample: {labels}. "
+                            "Instructions may appear under other headings.",
+                recommendation="Check existing instructions before adding headings or links.",
+                evidence=markers,
+            )
+        if metrics == {"test_file_count", "test_setup"} and (
+            by_metric.get("test_file_count", {}).get("value") == 0
+        ):
+            finding = finding.model_copy(update={
+                "title": "Verify test discovery",
+                "explanation": "No matching test files were detected in the inspected snapshot.",
+                "recommendation": "Check excluded paths and discovery rules. If needed, add a smoke test and document its command.",
+            })
         kept.append(finding)
 
     used = {f.id for f in kept}
