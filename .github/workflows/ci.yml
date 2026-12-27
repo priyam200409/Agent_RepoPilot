@@ -62,6 +62,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Verify scan and report safeguards
+        run: node --test scan.test.mjs
+
       - name: Run ESLint
         run: npm run lint
 
@@ -111,7 +114,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker build -t repopilot-api backend
+          docker build -t repopilot-api .
           docker run -d --name api -p 127.0.0.1:8000:8000 repopilot-api
           cleanup() {
             result=$?
@@ -142,6 +145,22 @@ jobs:
             curl -fsS --connect-timeout 3 --max-time 15 --retry 2 --retry-delay 2 \
               --retry-all-errors --output "$2" "http://127.0.0.1:8000/api/$1"
           }
+          python3 - <<'WEB'
+          import re
+          from urllib.request import urlopen
+          base = "http://127.0.0.1:8000"
+          with urlopen(base + "/", timeout=10) as response:
+              html = response.read().decode()
+              if response.headers.get_content_type() != "text/html" or '<div id="root">' not in html:
+                  raise SystemExit("The root did not return the React dashboard")
+          for ext in ("js", "css"):
+              asset = re.search(r'(?:src|href)="(/assets/[a-zA-Z0-9_.-]+[.]' + ext + ')"', html)
+              if not asset:
+                  raise SystemExit("Missing dashboard asset reference for " + ext)
+              with urlopen(base + asset[1], timeout=10) as response:
+                  if not response.read(1) or response.headers.get_content_type() == "text/html":
+                      raise SystemExit("Invalid dashboard asset " + asset[1])
+          WEB
           probe health "$RUNNER_TEMP/health.json"
           probe evaluations "$RUNNER_TEMP/evaluations.json"
           python3 - "$RUNNER_TEMP" <<'PYTHON'
