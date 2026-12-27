@@ -286,3 +286,13 @@ def test_rate_window_resets(monkeypatch):
     assert main._admit(0, 1)
     assert not main._admit(59, 1)
     assert main._admit(60, 1)
+
+
+@pytest.mark.parametrize("limit,key,expected", [
+    ("0", "test-value", False), ("12", " ", False),
+    ("invalid", "test-value", False), ("1", "test-value", True),
+])
+def test_capabilities(monkeypatch, limit, key, expected):
+    monkeypatch.setenv("REVIEWS_PER_MINUTE", limit)
+    monkeypatch.setenv("GROQ_API_KEY", key)
+    assert client.get("/api/capabilities").json() == {"full_review": expected}

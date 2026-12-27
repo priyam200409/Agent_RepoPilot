@@ -1,5 +1,5 @@
 import { valid } from './scan.js'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
   ArrowUpFromLine,
@@ -373,10 +373,27 @@ function App() {
     [history, save] = useState([]),
     [error, warn] = useState(''),
     [stage, progress] = useState(''),
-    [mode, setMode] = useState(api ? 'Full review' : 'Quick scan'),
+    [mode, setMode] = useState('Quick scan'),
+    [fullAvailable, setFullAvailable] = useState(false),
     [checks, update] = useState(null)
   const file = useRef(),
     active = useRef()
+  useEffect(() => {
+    if (!api) return
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 15000)
+    fetch(api + '/api/capabilities', { signal: controller.signal, cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!controller.signal.aborted) setFullAvailable(data?.full_review === true)
+      })
+      .catch(() => {}) // Browser scans remain available during API outages.
+      .finally(() => clearTimeout(timeout))
+    return () => {
+      clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [])
   function open(r) {
     show(r)
     go('Analyze')
@@ -586,7 +603,7 @@ function App() {
                     if (report?.mode !== 'sample') show(null)
                   }}
                 />
-                {api && (
+                {fullAvailable && (
                   <label className="select">
                     <select
                       aria-label="Review mode"
@@ -622,7 +639,7 @@ function App() {
                   <>
                     <ShieldCheck />
                     {mode === 'Quick scan'
-                      ? 'Public GitHub only · Checks file paths and README headings in your browser'
+                      ? 'Quick scan · Public GitHub only · Checks file paths and README headings in your browser'
                       : 'Public repos up to 200 files · Groq receives selected facts'}{' '}
                   </>
                 )}

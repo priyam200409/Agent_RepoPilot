@@ -98,6 +98,15 @@ def health_check():
     return {"status": "ok"}
 
 
+@app.get("/api/capabilities")
+def capabilities():
+    try:
+        enabled = int(os.getenv("REVIEWS_PER_MINUTE", "12")) > 0
+    except ValueError:
+        enabled = False
+    return {"full_review": enabled and bool(os.getenv("GROQ_API_KEY", "").strip())}
+
+
 @app.get("/api/evaluations")
 @lru_cache(maxsize=1)
 def evaluations():
