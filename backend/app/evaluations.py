@@ -68,8 +68,19 @@ def _shared_action():
     return len(items) == 1 and items[0]["priority"] == "high" and items[0]["finding_ids"] == ["B", "A"]
 
 
+def _sections(content):
+    return {item["value"]["section"] for item in _facts({"README.md": content})
+            if item["metric"] == "readme_section_marker" and item["value"]["detected"]}
+
+
 def run_evaluations():
     checks = {
+        "Decorated README labels": lambda: _sections("✨ Key Features\n🚀 Installation & Setup\n💻 Usage") == {"features", "installation", "usage"},
+        "Ignore decorated prose and fenced labels": lambda: not _sections("Usage varies by platform\n~~~\n💻 Usage\n~~~"),
+        "Local setup alias": lambda: _sections("## Try it locally") == {"installation"},
+        "Fenced examples excluded": lambda: not _sections("```md\n## Usage\n```"),
+        "Combined heading": lambda: _sections("## Setup and usage") == {"installation", "usage"},
+        "Numbered test heading": lambda: _sections("## 3. Running tests") == {"testing"},
         "Recognized pytest configuration reaches scoring": _test_config,
         "Repeated action keeps both sources and highest priority": _shared_action,
         "Basic JS project selects hygiene only": lambda: plan_checks(_facts({"main.js": ""})) == ["hygiene"],
@@ -96,6 +107,6 @@ def run_evaluations():
             status = "error"
         cases.append({"name": name, "status": status})
     return {
-        "suite": "offline-v2", "cases": cases, "total": len(cases),
+        "suite": "offline-v4", "cases": cases, "total": len(cases),
         "passed": sum(c["status"] == "pass" for c in cases),
     }
