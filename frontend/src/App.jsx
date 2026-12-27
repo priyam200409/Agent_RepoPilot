@@ -1,1115 +1,731 @@
-import { useEffect, useState } from 'react'
-
+import { valid } from './scan.js'
+import { useRef, useState } from 'react'
+import {
+  Activity,
+  ArrowUpFromLine,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Clock3,
+  Code2,
+  Download,
+  FlaskConical,
+  FolderGit2,
+  GitBranch,
+  History,
+  LoaderCircle,
+  Moon,
+  Play,
+  ScanLine,
+  ShieldCheck,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { demo, scan, slug } from './scan'
 import './App.css'
 
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '')
-
-const navigation = [
-
-  { label: 'Overview', icon: '◫' },
-
-  { label: 'Repository Analysis', icon: '⌘' },
-
-  { label: 'Evaluations', icon: '◎' },
-
-]
-
-const stepLabels = {
-  load_repository: 'Load repository',
-  plan_analysis: 'Inspect structure and plan checks',
-  python_metrics: 'Parse Python structure',
-  hygiene: 'Check repository hygiene',
-  readme: 'Inspect root README',
-  test_content: 'Check for nonempty test files',
-  engineering_review: 'Engineering review',
-  recruiter_review: 'Recruiter review',
-  calculate_scores: 'Calculate scores',
-  build_recommendations: 'Prioritize recommendations',
-  build_analysis_report: 'Validate report',
+const api =
+  import.meta.env.VITE_API_URL === '/'
+    ? location.origin
+    : (
+        import.meta.env.VITE_API_URL ||
+        (import.meta.env.MODE !== 'browser' &&
+        ['localhost', '127.0.0.1'].includes(location.hostname)
+          ? 'http://localhost:8000'
+          : '')
+      ).replace(/\/$/, '')
+const labels = {
+  engineering: 'Engineering',
+  recruiter: 'Recruiter readiness',
+  testing: 'Testing',
+  security: 'Security hygiene',
 }
-
-const skipLabels = {
-  generated: 'Generated files and excluded folders',
-  sensitive: 'Potentially sensitive filenames',
-  oversized: 'Above the file size limit',
-  unsupported: 'Unsupported file type',
-  symlink: 'Symbolic links',
-  invalid: 'Invalid path or metadata',
-  budget: 'Total content limit reached',
-}
-
-function InspectionScope({ scope }) {
-  if (!scope) return null
-  const reasons = Object.entries(scope.skipped)
-  const total = reasons.reduce((sum, [, count]) => sum + count, scope.inspected)
+const icons = [Code2, BookOpen, FlaskConical, ShieldCheck]
+function Brand() {
   return (
-    <details className="agent-trace">
-      <summary>Files inspected · {scope.inspected} of {total}</summary>
-      <p>Scores reflect the inspected snapshot. Repository code and tests were not run.</p>
-      {reasons.length > 0 && (
-        <ul>
-          {reasons.map(([reason, count]) => (
-            <li key={reason}>
-              <span>{skipLabels[reason] ?? reason}</span>
-              <span className="skipped">{count} skipped</span>
-            </li>
+    <span className="brand">
+      <svg viewBox="0 0 40 40" width="37" height="37" aria-hidden="true">
+        <path d="M2 19 37 3 23 38 17 24Z" fill="#6856f5" />
+        <path d="M37 3 17 24l-2 11 8-9z" fill="#3128aa" />
+        <path d="M37 3 11 21l6 3z" fill="#b9d7ff" />
+      </svg>
+      RepoPilot
+    </span>
+  )
+}
+function Art() {
+  return (
+    <svg className="art" viewBox="0 0 620 285" aria-hidden="true">
+      <defs>
+        <linearGradient id="tile" x1="0" y1="1" x2="1" y2="0">
+          <stop stopColor="#5130de" />
+          <stop offset="1" stopColor="#9cbaff" />
+        </linearGradient>
+        <linearGradient id="face">
+          <stop stopColor="#2a1c94" />
+          <stop offset=".5" stopColor="#7665fc" />
+          <stop offset="1" stopColor="#312a9f" />
+        </linearGradient>
+        <pattern id="grid" width="68" height="34" patternUnits="userSpaceOnUse">
+          <path
+            d="M0 17 34 0 68 17 34 34Z"
+            stroke="#949cff"
+            strokeWidth=".7"
+            opacity=".28"
+            fill="none"
+          />
+        </pattern>
+      </defs>
+      <rect width="620" height="285" fill="url(#grid)" />
+      {[0, 1, 2].map((i) => (
+        <g
+          key={i}
+          transform={'translate(386 ' + (185 - i * 42) + ')'}
+          opacity={0.48 + i * 0.26}
+        >
+          <path
+            d="M-114 0v13q0 6 8 10l94 47q12 6 24 0l94-47q8-4 8-10V0"
+            fill="url(#face)"
+            stroke="#9caaff"
+          />
+          <path
+            d="M-106 -8 -12 -55Q0 -61 12 -55L106 -8Q122 0 106 8L12 55Q0 61 -12 55L-106 8Q-122 0 -106 -8"
+            fill="url(#tile)"
+            stroke="#c4caff"
+            strokeWidth="2"
+          />
+          {[0, 1, 2].map((j) => (
+            <circle
+              key={j}
+              cx={65 + j * 10}
+              cy={35 - j * 5}
+              r="2"
+              fill="white"
+            />
           ))}
-        </ul>
-      )}
-    </details>
-  )
-}
-
-function AgentTrace({ events }) {
-  if (!Array.isArray(events) || !events.length) return null
-  const skipped = events.filter(event => event.status === 'skipped').length
-  return (
-    <details className="agent-trace">
-      <summary>Analysis trace · {events.length - skipped} completed · {skipped} skipped</summary>
-      <ol>
-        {events.map(({ step, status, duration_ms, reason }) => (
-          <li key={step}>
-            <span>{stepLabels[step] ?? step}</span>
-            <span className={status}>
-              {status === 'skipped' ? `Skipped · ${reason}` : `Completed · ${duration_ms} ms`}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </details>
-  )
-}
-
-function Icon({ children }) {
-
-  return <span className="nav-icon" aria-hidden="true">{children}</span>
-
-}
-
-function ScoreDetails({ report }) {
-  const metrics = report.evidence?.find(item => item.metric === 'python_ast')?.value
-  const groups = [
-    ['Engineering', report.engineering_scores],
-    ['Recruiter readiness', report.recruiter_scores],
-    ['Testing practices', report.testing_scores],
-    ['Security hygiene', report.security_scores],
-  ]
-  return (
-    <section className="section-block report-meta">
-      <div className="section-kicker">HOW YOUR SCORES WORK</div>
-      <p className="score-note">
-        Overall is the rounded average of engineering and recruiter readiness.
-        Testing and hygiene are separate checklists. They measure visible signals,
-        not test coverage or a guarantee of security.
-      </p>
-      {groups.map(([name, scores]) => scores?.components && (
-        <details className="agent-trace" key={name}>
-          <summary>{name} · {scores.overall}/100</summary>
-          <ul>
-            {Object.entries(scores.components).map(([key, item]) => (
-              <li key={key}>
-                <span className={item.score ? 'completed' : 'skipped'}>
-                  {key.replaceAll('_', ' ')}
-                </span>
-                <span>{item.rationale}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
+        </g>
       ))}
-      {metrics && (
-        <details className="agent-trace">
-          <summary>Python structure · {metrics.unavailable ? 'Unavailable' : metrics.parsed + ' parsed'}</summary>
-          <p className="score-note">
-            {metrics.unavailable
-              ? 'The parser could not finish. No code metrics were inferred.'
-              : `${metrics.unparsed} unparsed · Functions: ${metrics.functions} · ${metrics.over_50_lines} over 50 lines · ${metrics.bare_except} bare except clauses`}
-          </p>
-        </details>
-      )}
-    </section>
+      <g
+        transform="translate(385 100) scale(1 .54) rotate(-45)"
+        fill="none"
+        stroke="white"
+        strokeWidth="9"
+      >
+        <path d="M-25 -33V35C-25 4 25 15 25 -32" />
+        {[
+          [-25, -38],
+          [-25, 39],
+          [25, -38],
+        ].map(([x, y]) => (
+          <circle key={x + '-' + y} cx={x} cy={y} r="11" fill="#7766ee" />
+        ))}
+      </g>
+      {[
+        [204, 102],
+        [544, 68],
+        [510, 221],
+        [238, 221],
+        [136, 170],
+      ].map(([x, y], i) => (
+        <g key={x} transform={'translate(' + x + ' ' + y + ')'}>
+          <path
+            d={i % 2 ? 'M0 0l-68 34' : 'M0 0l68 34'}
+            stroke="#abb5ff"
+            opacity=".7"
+          />
+          <circle r="10" fill="#938cff" opacity=".25" />
+          <circle r="4" fill="#bcdfff" />
+        </g>
+      ))}
+    </svg>
   )
 }
-
-function ScoreCard({ label, score, description }) {
-
-  const available = typeof score === 'number'
-
-  return (
-
-    <article className="score-card">
-
-      <div className="score-card-top">
-
-        <span>{label}</span>
-
-        <span className="score-dot" />
-
-      </div>
-
-      <div className="score-value">
-
-        {available ? score : '—'}
-
-        {available && <small>/100</small>}
-
-      </div>
-
-      <p>{description}</p>
-
-      <div className="score-track">
-
-        <div
-
-          className="score-progress"
-
-          style={{ width: `${available ? Math.min(100, Math.max(0, score)) : 0}%` }}
-
-        />
-
-      </div>
-
-    </article>
-
+function exportFile(r) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' }),
   )
-
+  a.download = 'repopilot-report.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000)
 }
-
-function evidenceText(value) {
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
-  if (value && typeof value === 'object') {
-    return Object.entries(value).map(([key, item]) =>
-      key.replaceAll('_', ' ') + ' — ' + evidenceText(item)
-    ).join(' · ')
-  }
-  return String(value)
-}
-
-function FindingCard({ finding }) {
-
-  return (
-
-    <article className="finding-card" id={`finding-${finding.id}`} tabIndex={-1}>
-
-      <div className="finding-heading">
-
-        <span className={`severity severity-${finding.severity}`}>
-
-          {finding.severity}
-
-        </span>
-
-        <span className="finding-category">{finding.category.replaceAll('_', ' ')} · {finding.id}</span>
-
-      </div>
-
-      <h3>{finding.title}</h3>
-
-      <p>{finding.explanation}</p>
-
-      {finding.evidence?.length > 0 && (
-
-        <div className="evidence-box">
-
-          <span className="evidence-label">EVIDENCE</span>
-
-          {finding.evidence.map((item, index) => (
-
-            <div className="evidence-item" key={`${item.category}-${item.metric}-${index}`}>
-
-              <code>{item.metric.replaceAll('_', ' ')}</code>
-              <span>{evidenceText(item.value)}</span>
-            </div>
-
-          ))}
-
-        </div>
-
-      )}
-
-      <div className="finding-fix">
-
-        <span>Suggested fix</span>
-
-        <p>{finding.recommendation}</p>
-
-      </div>
-
-    </article>
-
-  )
-
-}
-
-function Evaluations() {
-  const [result, setResult] = useState(null)
-  const [attempt, retry] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 10000)
-    let active = true
-    async function load() {
-      try {
-        const response = await fetch(`${API_URL}/api/evaluations`, { signal: controller.signal })
-        const data = await response.json()
-        if (!response.ok || !Array.isArray(data?.cases) || !data.cases.length ||
-            data.cases.length !== data.total ||
-            !data.cases.every(c => typeof c?.name === 'string' && ['pass', 'fail', 'error'].includes(c.status)) ||
-            data.passed !== data.cases.filter(c => c.status === 'pass').length) {
-          throw new Error()
-        }
-        if (active) setResult(data)
-      } catch {
-        if (active) setResult(false)
-      } finally {
-        clearTimeout(timer)
-      }
-    }
-    load()
-    return () => {
-      active = false
-      clearTimeout(timer)
-      controller.abort()
-    }
-  }, [attempt])
-
-  return (
-    <section className="section-block checks" aria-live="polite">
-      <div className="section-kicker">OFFLINE EVALUATIONS</div>
-      <h1>Agent checks</h1>
-      <p>Fixed examples test this build’s rules and scoring. These checks do not measure live AI accuracy or assess your repository.</p>
-      {result === null && <p role="status">Loading results…</p>}
-      {result === false && (
-        <p role="alert">Results unavailable. <button onClick={() => { setResult(null); retry(attempt + 1) }}>Retry</button></p>
-      )}
-      {result && <>
-        <h2>{result.passed} of {result.total} checks passed</h2>
-        <progress value={result.passed} max={result.total} aria-label="Passed checks" />
-        <ul>{result.cases.map(item => (
-          <li key={item.name}>
-            <span>{item.name}</span>
-            <strong data-status={item.status}>{item.status}</strong>
-          </li>
-        ))}</ul>
-      </>}
-    </section>
-  )
-}
-
-function downloadReport(report) {
-  const file = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(file)
-  link.download = 'repopilot-report.json'
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 10000)
-}
-
-function ReviewUsage({ usage }) {
-  if (!usage || !Object.keys(usage).length) return null
-  return <details className="usage">
-    <summary>AI usage by reviewer</summary>
-    {Object.entries(usage).map(([role, stats]) => (
-      <p key={role}><b>{role}</b> · {stats.evidence_items} facts · attempts {stats.attempts} ·
-        input tokens {stats.prompt_tokens ?? 'unknown'} · output tokens {stats.completion_tokens ?? 'unknown'}</p>
-    ))}
-  </details>
-}
-
-function App() {
-
-  const [repositoryUrl, setRepositoryUrl] = useState('')
-
-  const [report, setReport] = useState(null)
-
-  const [error, setError] = useState('')
-
-  const [loading, setLoading] = useState(false)
-
-  const [activeNav, setActiveNav] = useState('Overview')
-  const [theme, setTheme] = useState(() => {
-    try {
-      return localStorage.getItem('repopilot-theme') === 'light' ? 'light' : 'dark'
-    } catch {
-      return 'dark'
-    }
-  })
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    try {
-      localStorage.setItem('repopilot-theme', theme)
-    } catch {
-      // Theme still works for the current session if storage is unavailable.
-    }
-  }, [theme])
-
-  async function analyzeRepository(event) {
-
-    event.preventDefault()
-
-    setError('')
-
-    setReport(null)
-
-    if (loading) return
-    setLoading(true)
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 180000)
-
-    try {
-
-      const response = await fetch(`${API_URL}/api/analyze`, {
-
-        method: 'POST',
-        signal: controller.signal,
-
-        headers: { 'Content-Type': 'application/json' },
-
-        body: JSON.stringify({ repository_url: repositoryUrl.trim() }),
-
-      })
-
-      const data = await response.json().catch(() => ({}))
-
-      if (!response.ok) {
-
-        const detail = data?.detail
-
-        throw new Error(
-
-          typeof detail === 'string'
-
-            ? detail
-
-            : 'Unable to analyze this repository. Check the URL and backend.',
-
-        )
-
-      }
-
-      if (
-
-        !data ||
-
-        typeof data !== 'object' ||
-
-        typeof data.overall_score !== 'number' ||
-
-        !data.engineering_scores ||
-
-        !data.recruiter_scores ||
-        !Array.isArray(data.engineering_review?.findings) ||
-        !Array.isArray(data.recruiter_review?.findings) ||
-        !Array.isArray(data.recommendations) ||
-        typeof data.repository_url !== 'string' ||
-        !/^https?:\/\/(?:www\.)?github\.com\/[\w.-]+\/[\w.-]+$/i.test(data.repository_url)
-
-      ) {
-
-        throw new Error('The API returned a report in an unexpected format.')
-
-      }
-
-      setReport(data)
-      requestAnimationFrame(() => document.getElementById('review-results')?.focus())
-
-    } catch (err) {
-
-      setError(
-
-        controller.signal.aborted
-          ? 'The browser stopped waiting after three minutes. The server may still be working.'
-          : err instanceof TypeError
-
-          ? 'Could not connect to the RepoPilot API. Make sure the backend is running and CORS permits this frontend.'
-
-          : err.message || 'An unexpected error occurred.',
-
-      )
-
-    } finally {
-
-      clearTimeout(timer)
-      setLoading(false)
-
-    }
-
-  }
-
-  const engineeringScore = report?.engineering_scores?.overall
-
-  const recruiterScore = report?.recruiter_scores?.overall
-
-  const findings = report
-
-    ? [
-
-        ...(report.engineering_review?.findings || []),
-
-        ...(report.recruiter_review?.findings || []),
-
-      ]
-
+function Report({ r }) {
+  const [tab, setTab] = useState('Actions'),
+    [filter, setFilter] = useState('All')
+  const full = !!r.engineering_review,
+    scope = r.inspection_scope,
+    repo = slug(r.repository_url)
+  const findings = full
+    ? [...r.engineering_review.findings, ...r.recruiter_review.findings]
     : []
-
-  const recommendations = report?.recommendations || []
-
-  return (
-
-    <div className="app-shell">
-
-      <aside className="sidebar">
-
-        <a className="brand" href="#" onClick={() => setActiveNav('Overview')}>
-
-          <img className="brand-logo" src="/repopilot-logo.png" alt="RepoPilot logo" />
-
-          <span>
-
-            <strong>RepoPilot</strong>
-
-            <small>REPOSITORY INTELLIGENCE</small>
-
-          </span>
-
-        </a>
-
-        <div className="sidebar-label">WORKSPACE</div>
-
-        <nav className="sidebar-nav" aria-label="Main navigation">
-
-          {navigation.map((item) => (
-
-            <button
-
-              key={item.label}
-
-              className={`nav-item ${activeNav === item.label ? 'active' : ''}`}
-
-              onClick={() => {
-
-                setActiveNav(item.label)
-                if (item.label !== 'Repository Analysis') window.scrollTo(0, 0)
-
-                if (item.label === 'Repository Analysis') {
-
-                  requestAnimationFrame(() => document.getElementById('repository-form')?.scrollIntoView({
-
-                    behavior: 'smooth',
-
-                    block: 'center',
-
-                  }))
-
-                }
-
-              }}
-
-              type="button"
-
-            >
-
-              <Icon>{item.icon}</Icon>
-
-              {item.label}
-
-              {item.label === 'Repository Analysis' && (
-
-                <span className="nav-arrow">↗</span>
-
-              )}
-
-            </button>
-
-          ))}
-
-        </nav>
-
-        <div className="sidebar-bottom">
-
-          <div className="security-note">
-
-            <span className="security-symbol">◇</span>
-
-            <strong>Built for safe analysis</strong>
-
-            <p>Repository content is treated as untrusted input.</p>
-
-          </div>
-
-          <div className="profile-row">
-
-            <div className="profile-avatar">RP</div>
-
-            <div>
-
-              <strong>RepoPilot</strong>
-
-              <small>AI repository reviewer</small>
-
-            </div>
-
-            <span className="online-dot" title="Interface loaded" />
-
-          </div>
-
-        </div>
-
-      </aside>
-
-      <main className="main-content">
-
-        <header className="topbar">
-
-          <div className="breadcrumb">
-
-            Workspace <span>/</span> <strong>{activeNav}</strong>
-
-          </div>
-
-          <div className="topbar-right">
-
-            <button
-              className="theme-toggle"
-              type="button"
-              onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}
-              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-            >
-              <span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span>
-              <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
-            </button>
-
-            <span className="status-pill">
-
-              <span className="online-dot" />
-
-              Analysis workspace
-
-            </span>
-
-            <a
-
-              className="github-link"
-
-              href="https://github.com/priyam200409/Agent_RepoPilot"
-
-              target="_blank"
-
-              rel="noreferrer"
-
-            >
-
-              GitHub ↗
-
-            </a>
-
-          </div>
-
-        </header>
-
-        <div className="page-content">
-
-          {activeNav === 'Evaluations' ? <Evaluations /> : <>
-          <section className="welcome-section">
-
-            <div>
-
-              <div className="eyebrow">
-
-                <span className="eyebrow-line" />
-
-                AI-POWERED REPOSITORY REVIEW
-
-              </div>
-
-              <h1>Build better repositories.</h1>
-
-              <p className="welcome-copy">
-
-                Get an engineering review and recruiter-readiness assessment
-
-                backed by repository evidence.
-
-              </p>
-
-            </div>
-
-            <div className="hero-badge">
-
-              <span className="hero-badge-icon">✳</span>
-
-              <div>
-
-                <strong>Evidence first</strong>
-
-                <small>Scores are validated</small>
-
-              </div>
-
-            </div>
-
-          </section>
-
-          <section className="analyzer-panel" id="repository-form">
-
-            <div className="panel-heading">
-
-              <div className="panel-icon">⌘</div>
-
-              <div>
-
-                <h2>Analyze a repository</h2>
-
-                <p>Enter the URL of a public GitHub repository.</p>
-
-              </div>
-
-            </div>
-
-            <form className="repository-form" onSubmit={analyzeRepository}>
-
-              <label htmlFor="repository-url">GITHUB REPOSITORY URL</label>
-
-              <div className="input-row">
-
-                <span className="input-github-icon">⌘</span>
-
-                <input
-
-                  id="repository-url"
-
-                  type="url"
-                  maxLength={512}
-
-                  placeholder="https://github.com/owner/repository"
-
-                  value={repositoryUrl}
-
-                  onChange={(event) => {
-                    setRepositoryUrl(event.target.value)
-                    setReport(null)
-                    setError('')
-                  }}
-
-                  required
-
-                  disabled={loading}
-
-                />
-
-                <button
-
-                  className="analyze-button"
-
-                  type="submit"
-
-                  disabled={loading}
-
-                >
-
-                  {loading ? (
-
-                    <>
-
-                      <span className="spinner" />
-
-                      Analyzing...
-
-                    </>
-
-                  ) : (
-
-                    <>Analyze repository <span>→</span></>
-
-                  )}
-
-                </button>
-
-              </div>
-
-              <div className="form-hint">
-
-                <span>ⓘ</span>
-
-                Public repositories up to 200 files. Groq receives selected facts. Repository code is never executed.
-
-              </div>
-
-            </form>
-
-            {error && (
-
-              <div className="error-message" role="alert">
-
-                <strong>Analysis failed</strong>
-
-                <p>{error}</p>
-
-              </div>
-
-            )}
-
-            {loading && (
-
-              <div className="loading-message" role="status">
-
-                <span className="spinner" />
-
-                <div>
-
-                  <strong>Reviewing your repository</strong>
-
-                  <p>Collecting repository evidence and validating the report.</p>
-
-                </div>
-
-              </div>
-
-            )}
-
-          </section>
-
-          <section className="section-block">
-
-            <div className="section-heading">
-
-              <div>
-
-                <div className="section-kicker">YOUR RESULTS</div>
-
-                <h2 id="review-results" tabIndex={-1}>Repository overview</h2>
-
-              </div>
-
-              <span className={`result-tag ${report ? 'complete' : ''}`}>
-
-                <span className="online-dot" />
-
-                {report ? 'Analysis complete' : loading ? 'Analyzing' : error ? 'Analysis failed' : 'Awaiting analysis'}
-
-              </span>
-
-            </div>
-
-            <div className="score-grid">
-
-              <ScoreCard
-
-                label="Overall score"
-
-                score={report?.overall_score}
-
-                description="Average of engineering and recruiter scores"
-
-              />
-
-              <ScoreCard
-
-                label="Engineering"
-
-                score={engineeringScore}
-
-                description="Engineering signals"
-
-              />
-
-              <ScoreCard
-
-                label="Recruiter readiness"
-
-                score={recruiterScore}
-
-                description="Portfolio presentation"
-
-              />
-
-              <ScoreCard
-
-                label="Security hygiene"
-
-                score={report?.security_scores?.overall}
-
-                description="Static indicators"
-              />
-              <ScoreCard
-                label="Testing"
-                score={report?.testing_scores?.overall}
-                description="Visible practices"
-
-              />
-
-            </div>
-
-          </section>
-
-          {report && (
-
-            <>
-
-              <section className="section-block report-meta">
-
-                <div className="section-heading">
-
-                  <div>
-
-                    <div className="section-kicker">ANALYZED REPOSITORY</div>
-
-                    <h2>{report.repository_name}</h2>
-
-                  </div>
-
-                  <a
-
-                    href={report.repository_url}
-
-                    target="_blank"
-
-                    rel="noreferrer"
-
-                    className="external-link"
-
-                  >
-
-                    View repository ↗
-
-                  </a>
-
-                </div>
-
-                <p className="repository-url">{report.repository_url}</p>
-                <div className="export-row">
-                  <p>Scores reflect static signals. Tests were not run and security was not verified.</p>
-                  <button type="button" onClick={() => downloadReport(report)}>Download JSON ↓</button>
-                </div>
-                <InspectionScope scope={report.inspection_scope} />
-                <ReviewUsage usage={report.review_usage} />
-                <AgentTrace events={report.agent_trace} />
-
-              </section>
-              <ScoreDetails report={report} />
-
-              <section className="section-block">
-
-                <div className="section-heading">
-
-                  <div>
-
-                    <div className="section-kicker">BOTH REVIEWS</div>
-
-                    <h2>Key findings <span className="count-badge">{findings.length}</span></h2>
-
-                  </div>
-
-                </div>
-
-                {findings.length ? (
-
-                  <div className="findings-grid">
-
-                    {findings.map((finding) => (
-
-                      <FindingCard key={finding.id} finding={finding} />
-
-                    ))}
-
-                  </div>
-
-                ) : (
-
-                  <div className="empty-state">
-
-                    <span>✓</span>
-
-                    <h3>No findings reported</h3>
-
-                    <p>No findings were retained after validation. Check the inspection scope and skipped files.</p>
-
-                  </div>
-
-                )}
-
-              </section>
-
-              <section className="section-block">
-
-                <div className="section-heading">
-
-                  <div>
-
-                    <div className="section-kicker">NEXT STEPS</div>
-
-                    <h2>Prioritized recommendations</h2>
-
-                  </div>
-
-                  <span className="count-badge">{recommendations.length}</span>
-
-                </div>
-
-                {recommendations.length ? (
-
-                  <div className="recommendation-list">
-
-                    {recommendations.map((item, index) => (
-
-                      <article className="recommendation-card" key={item.id}>
-
-                        <span className="recommendation-number">
-
-                          {String(index + 1).padStart(2, '0')}
-
-                        </span>
-
-                        <div className="recommendation-content">
-
-                          <div className="recommendation-top">
-
-                            <span className={`priority priority-${item.priority}`}>
-
-                              {item.priority} priority
-
-                            </span>
-
-                          </div>
-
-                          <h3>{item.title}</h3>
-
-                          <p>{item.action}</p>
-
-                          <div className="source-links">
-                            {item.finding_ids.map(id => (
-                              <a key={id} href={`#finding-${id}`}>Evidence · {id}</a>
-                            ))}
-                          </div>
-
-                        </div>
-
-                      </article>
-
-                    ))}
-
-                  </div>
-
-                ) : (
-
-                  <div className="empty-state">
-
-                    <h3>No recommendations returned</h3>
-
-                    <p>The report contains no prioritized actions.</p>
-
-                  </div>
-
-                )}
-
-              </section>
-
-              <section className="section-block">
-
-                <div className="section-heading">
-
-                  <div>
-
-                    <div className="section-kicker">REVIEW SUMMARIES</div>
-
-                    <h2>Snapshot summary</h2>
-
-                  </div>
-
-                </div>
-
-                <div className="summary-grid">
-
-                  <article className="summary-card">
-
-                    <h3>Engineering reviewer</h3>
-
-                    <p>{report.engineering_review?.summary}</p>
-
-                  </article>
-
-                  <article className="summary-card">
-
-                    <h3>Recruiter reviewer</h3>
-
-                    <p>{report.recruiter_review?.summary}</p>
-
-                  </article>
-
-                </div>
-
-              </section>
-
-            </>
-
-          )}
-
-          {!report && !loading && !error && (
-
-            <section className="empty-dashboard">
-
-              <div className="empty-illustration">
-
-                <div className="illustration-window">
-
-                  <span />
-
-                  <span />
-
-                  <span />
-
-                  <div className="illustration-code">
-
-                    <i />
-
-                    <i />
-
-                    <i />
-
-                    <i />
-
-                  </div>
-
-                  <div className="illustration-check">✓</div>
-
-                </div>
-
-              </div>
-
-              <h2>Your next review starts here</h2>
-
-              <p>
-
-                Analyze a repository to see validated scores, findings,
-
-                evidence, and actionable improvements.
-
-              </p>
-
-            </section>
-
-          )}
-
-          </>}
-          <footer className="page-footer">
-
-            <span>RepoPilot <span className="footer-separator">/</span> AI Repository Intelligence</span>
-
-            <span>Evidence-based reviews, not guesswork.</span>
-
-          </footer>
-
-        </div>
-
-      </main>
-
-    </div>
-
+  const actions = r.recommendations.filter(
+    (a) => filter === 'All' || a.priority === filter,
   )
-
+  return (
+    <section aria-label="Report">
+      <div className="row reportTitle">
+        <div>
+          <div className="line">
+            <FolderGit2 />
+            <h2>{repo}</h2>
+            <small>
+              {r.imported
+                ? 'Imported'
+                : r.mode === 'sample'
+                  ? 'Sample report'
+                  : full
+                    ? 'Full review'
+                    : 'Quick scan'}
+            </small>
+          </div>
+          <p>
+            {scope.inspected} {full ? 'files inspected' : 'eligible file paths'}{' '}
+            ·{' '}
+            {Object.values(scope.skipped || {}).reduce(
+              (a, b) => a + Number(b),
+              0,
+            )}{' '}
+            skipped {r.tree && <>· Tree {String(r.tree).slice(0, 8)}</>}
+          </p>
+        </div>
+        <button onClick={() => exportFile(r)}>
+          <Download />
+          Export JSON
+        </button>
+      </div>
+      <div className="scores">
+        <div className="total">
+          <div className="dial" style={{ '--score': r.overall_score + '%' }}>
+            <strong>{r.overall_score}</strong>
+          </div>
+          <div>
+            Overall score<p>Out of 100</p>
+          </div>
+        </div>
+        {Object.entries(labels).map(([key, label], i) => {
+          const I = icons[i],
+            s = r[key + '_scores'].overall
+          return (
+            <button
+              key={key}
+              onClick={() => setTab('Scores')}
+              className="metric"
+              style={{
+                '--color': ['#7560ed', '#2184ed', '#da8725', '#0baf90'][i],
+              }}
+            >
+              <span>
+                <I />
+                {label}
+              </span>
+              <strong>
+                {s}
+                <em> / 100</em>
+              </strong>
+              <progress value={s} max="100" />
+            </button>
+          )
+        })}
+      </div>
+      <div className="tabs">
+        {[
+          'Actions',
+          'Scores',
+          'Evidence',
+          ...(full ? ['Reviewers', 'Trace'] : []),
+        ].map((t) => (
+          <button key={t} aria-pressed={t === tab} onClick={() => setTab(t)}>
+            {t}
+            {t === 'Actions' && <small>{r.recommendations.length}</small>}
+          </button>
+        ))}
+      </div>
+      {tab === 'Actions' && (
+        <>
+          <div className="row">
+            <h3>Suggested improvements</h3>
+            <label className="select">
+              <select
+                aria-label="Filter by priority"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+              >
+                {['All', 'high', 'medium', 'low'].map((x) => (
+                  <option key={x} value={x}>
+                    {x === 'All' ? 'All priorities' : x + ' priority'}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown />
+            </label>
+          </div>
+          {!actions.length && <p>No matching actions.</p>}
+          {actions.map((a, i) => (
+            <article key={i}>
+              <small className={String(a.priority)}>{String(a.priority)}</small>
+              <div>
+                <b>{String(a.title)}</b>
+                <p>{String(a.action)}</p>
+                <details>
+                  <summary>Why this matters</summary>
+                  <p>{String(a.rationale)}</p>
+                  {a.finding_ids.map((id) => (
+                    <div key={String(id)}>
+                      <b>{String(id)}</b>
+                      <pre>
+                        {JSON.stringify(
+                          findings.find((f) => f.id === id)?.evidence,
+                          null,
+                          2,
+                        )}
+                      </pre>
+                    </div>
+                  ))}
+                </details>
+              </div>
+            </article>
+          ))}
+        </>
+      )}
+      {tab === 'Scores' && (
+        <>
+          <p>
+            Overall averages engineering and recruiter readiness, rounded to the
+            nearest integer. Testing and security are separate indicators.{' '}
+            {full
+              ? 'Points follow the backend rubric.'
+              : 'Each matched signal adds 25 points per category. Only paths and root README headings are checked.'}{' '}
+            Scores cannot establish coverage, security or code quality.
+          </p>
+          {Object.entries(labels).map(([k, l]) => (
+            <div className="box" key={k}>
+              <h3>{l}</h3>
+              {Object.entries(r[k + '_scores'].components).map(([n, c]) => (
+                <div className="pair" key={n}>
+                  <b>
+                    {n.replaceAll('_', ' ')} · {String(c.score)} pts
+                  </b>
+                  <span>{String(c.rationale)}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </>
+      )}
+      {tab === 'Evidence' && (
+        <div className="box">
+          <h3>Skipped files</h3>
+          <p>
+            {Object.entries(scope.skipped || {})
+              .map(([k, v]) => k + ' · ' + String(v))
+              .join(' / ') || 'None'}
+          </p>
+          <h3>Observed signals</h3>
+          {r.evidence.map((e, i) => (
+            <div key={i} className="pair">
+              <b>{String(e.metric).replaceAll('_', ' ')}</b>
+              <code>{JSON.stringify(e.value)}</code>
+            </div>
+          ))}
+        </div>
+      )}
+      {tab === 'Reviewers' &&
+        ['engineering', 'recruiter'].map((k) => (
+          <div key={k} className="box">
+            <h3>{labels[k]}</h3>
+            <p>{String(r[k + '_review'].summary)}</p>
+            {r[k + '_review'].findings.map((f, i) => (
+              <details key={i}>
+                <summary>
+                  {String(f.id)} · {String(f.title)}
+                </summary>
+                <p>{String(f.explanation)}</p>
+                <p>{String(f.recommendation)}</p>
+                <pre>{JSON.stringify(f.evidence, null, 2)}</pre>
+              </details>
+            ))}
+          </div>
+        ))}
+      {tab === 'Trace' && (
+        <div className="box">
+          {r.agent_trace.map((e, i) => (
+            <div className="pair" key={i}>
+              <b>{String(e.step).replaceAll('_', ' ')}</b>
+              <span>
+                {String(e.status)} · {(Number(e.duration_ms) / 1000).toFixed(2)}{' '}
+                s {String(e.reason || '')}
+              </span>
+            </div>
+          ))}
+          <h3>Reviewer usage</h3>
+          <pre>{JSON.stringify(r.review_usage, null, 2)}</pre>
+        </div>
+      )}
+    </section>
+  )
 }
-
+function App() {
+  const [page, go] = useState('Analyze'),
+    [dark, theme] = useState(false),
+    [url, edit] = useState(''),
+    [report, show] = useState(demo),
+    [history, save] = useState([]),
+    [error, warn] = useState(''),
+    [stage, progress] = useState(''),
+    [mode, setMode] = useState(api ? 'Full review' : 'Quick scan'),
+    [checks, update] = useState(null)
+  const file = useRef(),
+    active = useRef()
+  function open(r) {
+    show(r)
+    go('Analyze')
+    warn('')
+    edit(r.mode === 'sample' ? '' : r.repository_url)
+  }
+  function record(r) {
+    save((prev) => [r, ...prev].slice(0, 10))
+    open(r)
+  }
+  function stop() {
+    active.current?.abort()
+    active.current = null
+    progress('')
+  }
+  async function run(e) {
+    e.preventDefault()
+    if (active.current) return
+    warn('')
+    const controller = new AbortController()
+    active.current = controller
+    const timer = setTimeout(
+      () => controller.abort(),
+      mode === 'Quick scan' ? 45000 : 180000,
+    )
+    try {
+      show(null)
+      const name = slug(url)
+      let r
+      if (mode === 'Quick scan')
+        r = await scan(name, controller.signal, progress)
+      else {
+        progress('Loading files and checking reviewer evidence')
+        const res = await fetch(api + '/api/analyze', {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            repository_url: 'https://github.com/' + name,
+          }),
+        })
+        const data = await res.json()
+        if (!res.ok)
+          throw Error(
+            typeof data.detail === 'string'
+              ? data.detail
+              : 'Review failed. Check the repository URL.',
+          )
+        r = valid(data)
+      }
+      if (active.current === controller) record(r)
+    } catch (err) {
+      if (active.current === controller)
+        warn(
+          controller.signal.aborted
+            ? 'Request timed out. The server may still be working.'
+            : err instanceof TypeError
+              ? 'Unable to reach the service. Check connectivity or import a report.'
+              : err.message || 'Invalid report.',
+        )
+    } finally {
+      clearTimeout(timer)
+      if (active.current === controller) stop()
+    }
+  }
+  async function read(e) {
+    const f = e.target.files[0]
+    e.target.value = ''
+    if (!f) return
+    try {
+      if (f.size > 3000000) throw Error()
+      const r = valid(JSON.parse(await f.text()))
+      if (
+        r.engineering_review &&
+        (!Array.isArray(r.engineering_review.findings) ||
+          !Array.isArray(r.recruiter_review?.findings))
+      )
+        throw Error()
+      record({ ...r, imported: true })
+    } catch {
+      go('Analyze')
+      warn(
+        'Choose a complete RepoPilot JSON export under 3 MB with valid score totals.',
+      )
+    }
+  }
+  async function evaluate() {
+    update('loading')
+    try {
+      if (api) {
+        const res = await fetch(api + '/api/evaluations', {
+          signal: AbortSignal.timeout(15000),
+        })
+        if (!res.ok) throw Error()
+        update((await res.json()).cases)
+      } else {
+        const r = demo()
+        let rejected = false
+        try {
+          slug('https://github.com.example.org/a/b')
+        } catch {
+          rejected = true
+        }
+        update(
+          [
+            ['Lookalike hostname rejected', rejected],
+            [
+              'Git suffix removed',
+              slug('https://github.com/a/b.git') === 'a/b',
+            ],
+            ['Sample engineering score', r.engineering_scores.overall === 100],
+            ['Sample test signals', r.testing_scores.overall === 75],
+            [
+              'Export round trip',
+              valid(JSON.parse(JSON.stringify(r))).overall_score === 88,
+            ],
+          ].map(([name, v]) => ({ name, status: v ? 'pass' : 'fail' })),
+        )
+      }
+    } catch {
+      update('error')
+    }
+  }
+  return (
+    <div className={dark ? 'app dark' : 'app'}>
+      <header>
+        <div className="wrap row">
+          <Brand />
+          <nav>
+            {[
+              ['Analyze', ScanLine],
+              ['History', History],
+              ['Evaluations', Activity],
+            ].map(([n, I]) => (
+              <button
+                key={n}
+                aria-pressed={page === n}
+                onClick={() => {
+                  go(n)
+                  warn('')
+                  if (n === 'Evaluations') evaluate()
+                }}
+              >
+                <I />
+                {n}
+              </button>
+            ))}
+          </nav>
+          <div className="line">
+            <input
+              ref={file}
+              type="file"
+              accept=".json"
+              hidden
+              onChange={read}
+            />
+            <button disabled={!!stage} onClick={() => file.current.click()}>
+              <ArrowUpFromLine />
+              Import report
+            </button>
+            <button
+              aria-label="Toggle color theme"
+              onClick={() => theme(!dark)}
+            >
+              <span>{dark ? <Sun /> : <Moon />}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+      <main className="wrap">
+        {error && (
+          <div role="alert">
+            {error}
+            <button aria-label="Dismiss" onClick={() => warn('')}>
+              <X />
+            </button>
+          </div>
+        )}
+        {page === 'Analyze' ? (
+          <>
+            <div className="hero">
+              <Art />
+              <div className="intro">
+                <div className="eyebrow">
+                  <GitBranch />
+                  Repository intelligence
+                </div>
+                <h1>Analyze a repository</h1>
+                <p>
+                  Review engineering signals, documentation and testing
+                  practices.
+                </p>
+              </div>
+              <form onSubmit={run}>
+                <FolderGit2 />
+                <input
+                  required
+                  type="url"
+                  aria-label="Public GitHub repository URL"
+                  disabled={!!stage}
+                  value={url}
+                  placeholder="https://github.com/owner/repository"
+                  maxLength={512}
+                  onChange={(e) => {
+                    edit(e.target.value)
+                    warn('')
+                    if (report?.mode !== 'sample') show(null)
+                  }}
+                />
+                {api && (
+                  <label className="select">
+                    <select
+                      aria-label="Review mode"
+                      disabled={!!stage}
+                      onChange={(e) => setMode(e.target.value)}
+                      value={mode}
+                    >
+                      <option>Quick scan</option>
+                      <option>Full review</option>
+                    </select>
+                    <ChevronDown />
+                  </label>
+                )}
+                {stage ? (
+                  <button type="button" onClick={stop}>
+                    <X />
+                    Stop waiting
+                  </button>
+                ) : (
+                  <button className="primary">
+                    <ScanLine />
+                    Analyze
+                  </button>
+                )}
+              </form>
+              <div className="foot" role="status">
+                {stage ? (
+                  <>
+                    <LoaderCircle className="spin" />
+                    {stage}…
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck />
+                    {mode === 'Quick scan'
+                      ? 'Public GitHub only · Checks file paths and README headings in your browser'
+                      : 'Public repos up to 200 files · Groq receives selected facts'}{' '}
+                  </>
+                )}
+              </div>
+            </div>
+            {report ? (
+              <Report
+                r={report}
+                key={JSON.stringify(report).slice(-90) + report.repository_name}
+              />
+            ) : (
+              !stage && (
+                <div className="box">
+                  <h3>Explore the dashboard</h3>
+                  <button onClick={() => open(demo())}>
+                    <Play />
+                    Open sample report
+                  </button>
+                </div>
+              )
+            )}
+          </>
+        ) : page === 'History' ? (
+          <>
+            <div className="row">
+              <h2>Recent reports</h2>
+              <button
+                onClick={() => {
+                  save([])
+                  show(null)
+                }}
+                disabled={!history.length}
+              >
+                <Trash2 />
+                Clear history
+              </button>
+            </div>
+            <p>
+              Up to ten reports in this tab. Download a report before
+              refreshing.
+            </p>
+            {!history.length && (
+              <button onClick={() => go('Analyze')}>
+                <ScanLine />
+                Start a scan
+              </button>
+            )}
+            {history.map((r, i) => (
+              <button className="box row" key={i} onClick={() => open(r)}>
+                <Clock3 />
+                {slug(r.repository_url)} ·{' '}
+                {r.imported
+                  ? 'Imported'
+                  : r.mode === 'quick'
+                    ? 'Quick scan'
+                    : 'Full review'}
+                <b>{r.overall_score}/100</b>
+              </button>
+            ))}
+          </>
+        ) : (
+          <>
+            <div className="row">
+              <h2>Evaluations</h2>
+              <button onClick={evaluate} disabled={checks === 'loading'}>
+                <Play />
+                Run again
+              </button>
+            </div>
+            <p>
+              {api
+                ? 'Offline backend evaluation suite'
+                : 'Browser checks on fixed examples. Full AI evaluation requires the Python backend.'}
+            </p>
+            {Array.isArray(checks) ? (
+              <div className="box">
+                <h3>
+                  {checks.filter((x) => x.status === 'pass').length} of{' '}
+                  {checks.length} checks passed
+                </h3>
+                {checks.map((c) => (
+                  <div className="row check" key={c.name}>
+                    {c.name}
+                    <small>
+                      {c.status === 'pass' && <Check />}
+                      {c.status}
+                    </small>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p>
+                {checks === 'loading' ? 'Running…' : 'Could not load checks.'}
+              </p>
+            )}
+          </>
+        )}
+        <footer>
+          RepoPilot · {api ? 'Backend connected mode' : 'Browser edition'} ·
+          Static checks do not execute repository code.
+        </footer>
+      </main>
+    </div>
+  )
+}
 export default App
