@@ -1,9 +1,12 @@
 import os
 from functools import lru_cache
-from threading import BoundedSemaphore
+from collections import deque
+from threading import BoundedSemaphore, Lock
+from time import monotonic
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from groq import APITimeoutError, AuthenticationError, GroqError, RateLimitError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -42,6 +45,31 @@ app.add_middleware(
 )
 
 
+_starts = deque()
+_guard = Lock()
+
+
+def _admit(now, limit):
+    with _guard:
+        while _starts and _starts[0] <= now - 60:
+            _starts.popleft()
+        if len(_starts) >= limit:
+            return False
+        _starts.append(now)
+        return True
+
+
+@app.middleware("http")
+async def request_limits(request: Request, call_next):
+    if request.method == "POST" and request.url.path.rstrip("/") == "/api/analyze":
+        length = request.headers.get("content-length", "")
+        if not length.isdecimal() or len(length) > 8:
+            return JSONResponse({"detail": "Content-Length required"}, status_code=411)
+        if int(length) > 4096:
+            return JSONResponse({"detail": "Request too large"}, status_code=413)
+    return await call_next(request)
+
+
 class AnalyzeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     repository_url: str = Field(max_length=512)
@@ -57,7 +85,10 @@ class AnalyzeRequest(BaseModel):
         return value.rstrip("/")
 
 
-@app.get("/", include_in_schema=False)
+SERVE_FRONTEND = os.getenv("SERVE_FRONTEND") == "1"
+
+
+@app.get("/api/info" if SERVE_FRONTEND else "/", include_in_schema=False)
 def api_info():
     return {"service": "RepoPilot API", "health": "/api/health", "docs": "/docs"}
 
@@ -79,6 +110,10 @@ def analyze_repository(request: AnalyzeRequest):
     if not _slots.acquire(blocking=False):
         raise HTTPException(429, "All review slots are busy. Try again shortly.")
     try:
+        limit = int(os.getenv("REVIEWS_PER_MINUTE", "12"))
+        if not _admit(monotonic(), limit):
+            raise HTTPException(429, "Review limit reached. Try again in a minute.",
+                                headers={"Retry-After": "60"})
         result = analysis_graph.invoke({
             "repository_url": request.repository_url,
         })
@@ -103,3 +138,11 @@ def analyze_repository(request: AnalyzeRequest):
         _slots.release()
 
     return result["report"]
+
+
+if SERVE_FRONTEND:
+    from pathlib import Path
+    from fastapi.staticfiles import StaticFiles
+
+    assets = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    app.mount("/", StaticFiles(directory=assets, html=True), name="dashboard")

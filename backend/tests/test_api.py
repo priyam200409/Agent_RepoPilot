@@ -1,3 +1,5 @@
+import pytest
+from collections import deque
 
 import httpx
 from unittest.mock import patch
@@ -9,6 +11,11 @@ from backend.app.schemas import ReviewResult
 
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def isolated_quota(monkeypatch):
+    monkeypatch.setattr("backend.app.main._starts", deque())
 
 
 def test_health():
@@ -264,3 +271,18 @@ def test_ambiguous_urls_stop_before_network():
             result = client.post("/api/analyze", json={"repository_url": "https://github.com/o/r" + suffix})
             assert result.status_code == 400
         request.assert_not_called()
+
+
+def test_large_review_never_invokes_graph():
+    with patch("backend.app.main.analysis_graph.invoke") as invoke:
+        assert client.post("/api/analyze", json={"repository_url": "x"*5000}).status_code == 413
+        invoke.assert_not_called()
+
+
+def test_rate_window_resets(monkeypatch):
+    from collections import deque
+    import backend.app.main as main
+    monkeypatch.setattr(main, "_starts", deque())
+    assert main._admit(0, 1)
+    assert not main._admit(59, 1)
+    assert main._admit(60, 1)
