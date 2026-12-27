@@ -54,6 +54,7 @@ def get_bounded_response(
     *,
     max_response_size: int,
     timeout: int,
+    client: httpx.Client | None = None,
 ) -> httpx.Response:
     """Fetch an HTTP response while enforcing a body-size limit."""
     if max_response_size <= 0:
@@ -66,7 +67,8 @@ def get_bounded_response(
     if token:
         request_headers["Authorization"] = f"Bearer {token}"
 
-    with httpx.stream(
+    stream = client.stream if client is not None else httpx.stream
+    with stream(
         "GET",
         url,
         headers=request_headers,
@@ -179,7 +181,9 @@ def parse_github_url(repository_url: str) -> tuple[str, str]:
     return owner, repository
 
 
-def fetch_repository_metadata(owner: str, repository: str) -> dict:
+def fetch_repository_metadata(
+    owner: str, repository: str, *, client: httpx.Client | None = None,
+) -> dict:
     """Fetch and validate repository metadata from GitHub."""
     url = f"{API_BASE_URL}/repos/{owner}/{repository}"
 
@@ -187,6 +191,7 @@ def fetch_repository_metadata(owner: str, repository: str) -> dict:
         response = get_bounded_response(
             url,
             max_response_size=MAX_METADATA_RESPONSE_SIZE,
+            client=client,
             timeout=10,
         )
     except httpx.HTTPStatusError as exc:
@@ -237,6 +242,8 @@ def fetch_repository_tree(
     owner: str,
     repository: str,
     branch: str,
+    *,
+    client: httpx.Client | None = None,
 ) -> list[dict]:
     """Fetch the recursive Git tree while enforcing the file-count limit."""
     encoded_branch = quote(branch, safe="")
@@ -248,6 +255,7 @@ def fetch_repository_tree(
     response = get_bounded_response(
         url,
         max_response_size=MAX_TREE_RESPONSE_SIZE,
+        client=client,
         timeout=15,
     )
 
@@ -364,6 +372,8 @@ def fetch_file_content(
     repository: str,
     file_path: str,
     revision: str | None = None,
+    *,
+    client: httpx.Client | None = None,
 ) -> str:
     """Fetch and strictly decode a bounded UTF-8 file from GitHub."""
     if not isinstance(file_path, str) or not file_path:
@@ -377,6 +387,7 @@ def fetch_file_content(
     response = get_bounded_response(
         url,
         max_response_size=MAX_FILE_RESPONSE_SIZE,
+        client=client,
         timeout=10,
     )
 
@@ -432,18 +443,26 @@ def fetch_file_content(
 def build_repository_snapshot(repository_url: str) -> RepositorySnapshot:
     """Build a bounded snapshot containing analyzable repository files."""
     owner, repository = parse_github_url(repository_url)
-    metadata = fetch_repository_metadata(owner, repository)
+    with httpx.Client(follow_redirects=False, limits=httpx.Limits(max_connections=1)) as client:
+        return _load_snapshot(owner, repository, client)
+
+
+def _load_snapshot(owner: str, repository: str, client: httpx.Client) -> RepositorySnapshot:
+    metadata = fetch_repository_metadata(owner, repository, client=client)
 
     tree = fetch_repository_tree(
         metadata["owner"],
         metadata["repository"],
         metadata["default_branch"],
+        client=client,
     )
 
     skipped = Counter()
     files: list[RepositoryFile] = []
     total_content_size = 0
 
+    # Cache verified content only within this public snapshot.
+    blobs: dict[str, str] = {}
     for file in tree:
         reason = skip_reason(file)
         if reason:
@@ -455,13 +474,18 @@ def build_repository_snapshot(repository_url: str) -> RepositorySnapshot:
             skipped["budget"] += 1
             continue
 
-        content = fetch_file_content(
-            metadata["owner"],
-            metadata["repository"],
-            file["path"],
-            file.get("sha"),
-        )
+        revision = file.get("sha")
+        if revision and revision in blobs:
+            content = blobs[revision]
+        else:
+            content = fetch_file_content(
+                metadata["owner"], metadata["repository"], file["path"],
+                revision, client=client,
+            )
+            if revision:
+                blobs[revision] = content
 
+        # Repeated paths still consume their full decoded byte count.
         actual_size = len(content.encode("utf-8"))
 
         if actual_size > remaining_size:

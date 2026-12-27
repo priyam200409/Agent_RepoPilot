@@ -306,7 +306,7 @@ def test_build_snapshot_rejects_total_content_limit(monkeypatch):
     monkeypatch.setattr(
         loader,
         "fetch_repository_metadata",
-        lambda owner, repo: {
+        lambda owner, repo, *, client: {
             "owner": owner,
             "repository": repo,
             "default_branch": "main",
@@ -315,7 +315,7 @@ def test_build_snapshot_rejects_total_content_limit(monkeypatch):
     monkeypatch.setattr(
         loader,
         "fetch_repository_tree",
-        lambda *args: [
+        lambda *args, client: [
             {"path": "first.py", "size": 10, "type": "blob"},
             {"path": "second.py", "size": 10, "type": "blob"},
         ],
@@ -325,7 +325,7 @@ def test_build_snapshot_rejects_total_content_limit(monkeypatch):
     monkeypatch.setattr(
         loader,
         "fetch_file_content",
-        lambda *args: content,
+        lambda *args, client: content,
     )
 
     with pytest.raises(ValueError, match="total content-size limit"):
@@ -384,14 +384,14 @@ def test_symlinks_are_never_download_candidates():
 def test_snapshot_counts_skips_before_fetch(monkeypatch):
     files = ["main.py", "dist/app.js", ".env", "logo.png", "other.py"]
     monkeypatch.setattr(loader, "MAX_TOTAL_CONTENT_SIZE", 1)
-    monkeypatch.setattr(loader, "fetch_repository_metadata", lambda *_: {
+    monkeypatch.setattr(loader, "fetch_repository_metadata", lambda *_, client: {
         "owner": "demo", "repository": "repo", "default_branch": "main",
     })
-    monkeypatch.setattr(loader, "fetch_repository_tree", lambda *_: [
+    monkeypatch.setattr(loader, "fetch_repository_tree", lambda *_, client: [
         {"path": path, "size": 1} for path in files
     ])
 
-    def fetch(owner, repo, path, revision):
+    def fetch(owner, repo, path, revision, *, client):
         assert path == "main.py"
         return "a"
 
@@ -447,3 +447,44 @@ def test_optional_auth_is_request_scoped_and_restricted_to_github(monkeypatch):
     assert not calls[0]["follow_redirects"]
     assert "Authorization" not in calls[1]["headers"]
     assert "Authorization" not in loader.API_HEADERS
+
+
+def test_snapshot_reuses_one_client_and_only_verified_blobs(monkeypatch):
+    revision = "a" * 40
+    paths = ["one.py", "two.py", "dist/ignored.js"]
+    clients = []
+    requests = []
+    original = httpx.Client
+
+    def respond(request):
+        path = request.url.path
+        requests.append(path)
+        if path == "/repos/demo/repo":
+            data = {"owner": {"login": "demo"}, "name": "repo",
+                    "default_branch": "main", "private": False, "visibility": "public"}
+        elif path == "/repos/demo/repo/git/trees/main":
+            data = {"tree": [{"type": "blob", "path": name, "size": 2, "sha": revision}
+                             for name in paths]}
+        else:
+            assert path == f"/repos/demo/repo/git/blobs/{revision}"
+            data = {"sha": revision, "encoding": "base64", "content": "aGk="}
+        return httpx.Response(200, json=data)
+
+    def make_client(**kwargs):
+        client = original(transport=httpx.MockTransport(respond), **kwargs)
+        clients.append(client)
+        return client
+
+    monkeypatch.setattr(loader, "get_github_token", lambda: None)
+    monkeypatch.setattr(loader.httpx, "Client", make_client)
+    url = "https://github.com/demo/repo"
+    snapshot = loader.build_repository_snapshot(url)
+    assert [(f.path, f.content) for f in snapshot.files] == [("one.py", "hi"), ("two.py", "hi")]
+    assert snapshot.skipped == {"generated": 1}
+    assert len(requests) == 3 and len(clients) == 1 and clients[0].is_closed
+
+    # A fresh snapshot downloads again and enforces the budget on both paths.
+    monkeypatch.setattr(loader, "MAX_TOTAL_CONTENT_SIZE", 3)
+    with pytest.raises(ValueError, match="total content-size limit"):
+        loader.build_repository_snapshot(url)
+    assert len(requests) == 6 and len(clients) == 2 and clients[1].is_closed
