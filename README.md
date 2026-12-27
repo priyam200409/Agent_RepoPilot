@@ -31,7 +31,7 @@ API schemas and interactive requests are available at http://localhost:8000/docs
 
 ## Evaluation results
 
-The local release check passed 150 backend tests and all 13 offline-v2 cases. Cases cover tool choice, README and test signals, secret-like literals, instruction isolation, scoring, URL and size limits, schema rejection, unsupported coverage action merging, test configuration detection and recommendation ordering. A deliberate URL validation regression is tested separately to verify that the suite detects it. Chromium checks at 375 and 1366 pixels used simulated upstream services. These results do not estimate live model accuracy, cost or latency.
+Run the backend tests and the offline-v4 suite for evidence validation, test detection, scoring and recommendation checks. Run `node --test frontend/scan.test.mjs` for browser scanner and import checks. These deterministic checks do not measure live model accuracy.
 
 ## Deployment checklist
 
@@ -44,3 +44,9 @@ Before public traffic, verify the container workflow, configure gateway rate lim
 Public projects only. Static indicators cannot establish test outcomes, code coverage or absence of vulnerabilities. Unauthenticated GitHub API limits can interrupt analysis. Future work includes calibrated live reviewer evaluations on labeled repositories and deployment monitoring.
 
 Built by Priyam Srivastava.
+
+## Dashboard and API in one container
+
+From the project root run `docker build -t repopilot-web .` then `docker run --rm -p 127.0.0.1:8000:8000 -e GITHUB_TOKEN -e GROQ_API_KEY repopilot-web`. Open http://127.0.0.1:8000. For hosting, use the root Dockerfile, configure PORT and the exact FRONTEND_ORIGINS, use /api/health as the health check and store provider keys only as service secrets. Start with a private service. Before public access enforce identity, per-user quotas and provider spending limits. REVIEWS_PER_MINUTE defaults to 12 across one process. Replicas do not share this limit.
+
+Quick scan uses the browser's unauthenticated GitHub quota, up to 2,000 blob entries and a 100 KiB root README.md limit. Each category uses four equally weighted signals. The full review uses the backend rubric and sends selected facts to Groq. Compare scores only within the same mode. Imports check structure and arithmetic without authenticating the report source. History is in memory and clears on reload.
