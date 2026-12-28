@@ -491,12 +491,13 @@ export function valid(r) {
     )
   }
   const facts = new Set(r.evidence.map(evidenceKey))
-  if (
-    r.engineering_review &&
-    (!r.engineering_review.findings.length ||
-      !r.recruiter_review.findings.length)
-  )
-    throw Error()
+  // The backend can remove every unsupported finding for one reviewer.
+  if (r.engineering_review) {
+    for (const review of [r.engineering_review, r.recruiter_review]) {
+      if (typeof review.summary !== 'string' || !review.summary.trim() ||
+          review.findings.length > 3) throw Error()
+    }
+  }
   for (const f of findings) {
     if (
       !Array.isArray(f.evidence) ||
@@ -515,7 +516,7 @@ export function valid(r) {
     if (
       !a ||
       !Array.isArray(a.finding_ids) ||
-      (findings.length > 0 && !a.finding_ids.length) ||
+      (r.engineering_review && !a.finding_ids.length) ||
       a.finding_ids.some((id) => !ids.has(id)) ||
       !['high', 'medium', 'low'].includes(a.priority) ||
       [a.title, a.action, a.rationale].some(

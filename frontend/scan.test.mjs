@@ -102,8 +102,8 @@ test('reject forged source links, bad priorities and unsafe limitation shapes', 
 test('import rejects an altered finding citation even with correct score totals', () => {
   const r = demo()
   const finding = (id) => ({ id, evidence: [structuredClone(r.evidence[0])] })
-  r.engineering_review = { findings: [finding('e1')] }
-  r.recruiter_review = { findings: [finding('r1')] }
+  r.engineering_review = { summary: 'Engineering', findings: [finding('e1')] }
+  r.recruiter_review = { summary: 'Recruiter', findings: [finding('r1')] }
   r.recommendations.forEach((a) => (a.finding_ids = ['e1']))
   valid(r)
   r.engineering_review.findings[0].evidence[0].value = 'made-up'
@@ -120,4 +120,16 @@ test('oversized README is disclosed and does not trigger a missing README action
   const result = valid(await scan('a/b', undefined, () => {}))
   assert.match(result.limitations[0], /README/)
   assert.ok(!result.recommendations.some((a) => a.title === 'Root README'))
+})
+
+test('filtered reviews keep summaries without accepting orphan actions', () => {
+  const r = demo()
+  delete r.mode
+  r.engineering_review = { summary: 'Inspected CI', findings: [] }
+  r.recruiter_review = { summary: 'Inspected README', findings: [] }
+  assert.throws(() => valid(r))
+  r.recommendations = []
+  valid(r)
+  delete r.engineering_review.findings
+  assert.throws(() => valid(r))
 })

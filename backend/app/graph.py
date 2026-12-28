@@ -18,6 +18,7 @@ from backend.app.schemas import (
     AnalysisReport,
     EvidenceReference,
     Finding,
+    Severity,
     Priority,
     ReviewResult,
     ReviewScores,
@@ -191,6 +192,7 @@ def _report_review(review, facts, role):
                     and flags.get("possible_literal_files") == 0 and flags.get("security_policy") is False):
                 lock = flags.get("dependency_lock") is False
                 finding = finding.model_copy(update={
+                    "severity": Severity.MEDIUM if lock else Severity.LOW,
                     "title": "Check security reporting and dependency locking" if lock else "Check security reporting guidance",
                     "explanation": "The snapshot did not show a recognized security policy"
                                    + (" or dependency lock file." if lock else "."),
@@ -233,11 +235,10 @@ def _report_review(review, facts, role):
             and not any(f.category == "testing" for f in kept)):
         kept.append(Finding(
             id=checklist_id("ENG-SETUP"), category="testing", severity="low",
-            title="Make the local test command easy to find",
+            title="Verify local and CI test commands agree",
             explanation="A test command was detected in CI. The snapshot showed no "
                         "recognized test configuration or package test script.",
-            recommendation="Check that contributors can run the CI test command locally "
-                           "and document it if needed.",
+            recommendation="Compare documented test commands with CI. Update the guide only if they differ or a command is missing.",
             evidence=[setup],
         ))
     if (len(kept) < 3 and role == "recruiter" and missing_guide

@@ -84,6 +84,13 @@ def _weighted_project():
 
 def run_evaluations():
     checks = {
+        "Node ESM and CommonJS tests exclude ordinary modules": lambda: {
+            fact["value"] for fact in _facts({
+                "frontend/scan.test.mjs": "test('scan', () => {})",
+                "api.spec.cjs": "test('api', () => {})",
+                "frontend/scan.mjs": "export const result = 1",
+            }) if fact["metric"] == "test_file"
+        } == {"frontend/scan.test.mjs", "api.spec.cjs"},
         "Weighted Python project without CI": _weighted_project,
         "Architecture notes count as supporting documentation": lambda: calculate_repository_scores(
             _facts({"docs/architecture.md": "# Architecture"}))["recruiter"].overall == 15,
@@ -121,6 +128,6 @@ def run_evaluations():
             status = "error"
         cases.append({"name": name, "status": status})
     return {
-        "suite": "offline-v5", "cases": cases, "total": len(cases),
+        "suite": "offline-v6", "cases": cases, "total": len(cases),
         "passed": sum(c["status"] == "pass" for c in cases),
     }

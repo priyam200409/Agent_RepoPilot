@@ -406,3 +406,20 @@ def test_configured_tests_without_ci_do_not_require_a_package_script():
     assert "CI" in result.recommendation
     assert "package script" not in result.recommendation
     assert result.evidence == review.findings[0].evidence
+
+
+def test_hygiene_checklist_does_not_inherit_unverified_critical_severity():
+    from backend.app.graph import _report_review
+    from backend.app.schemas import ReviewResult
+
+    for locked, expected in ((True, "low"), (False, "medium")):
+        facts = [{"category": "security", "metric": "static_hygiene", "value": {
+            "root_gitignore": True, "tracked_env": False, "possible_literal_files": 0,
+            "security_policy": False, "dependency_lock": locked,
+        }}]
+        review = ReviewResult(summary="Example", findings=[dict(
+            id="ENG-001", category="security", severity="critical", title="Check policy",
+            explanation="No policy found.", recommendation="Check the policy.", evidence=facts,
+        )])
+        result = _report_review(review, facts, "engineering")
+        assert result.findings[0].severity.value == expected

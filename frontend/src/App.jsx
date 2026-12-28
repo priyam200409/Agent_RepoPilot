@@ -270,7 +270,9 @@ function Report({ r }) {
               <ChevronDown />
             </label>
           </div>
-          {!actions.length && <p>No matching actions.</p>}
+          {!actions.length && (
+            <p>{r.recommendations.length ? 'No matching actions.' : 'No actions were generated. Review the evidence and skipped files.'}</p>
+          )}
           {actions.map((a, i) => (
             <article key={i}>
               <small className={String(a.priority)}>{String(a.priority)}</small>
@@ -304,7 +306,7 @@ function Report({ r }) {
             Overall averages engineering and recruiter readiness, rounded to the
             nearest integer. Testing and security are separate indicators.{' '}
             {full
-              ? 'Points follow the backend rubric.'
+              ? 'Full review uses inspected content. Quick scan uses separate testing and security checklists, so compare those scores within the same mode.'
               : r.rubric === 'weighted-v2'
                 ? 'Weighted estimates use file paths, README headings and CI command markers. Full reviews inspect more content and can differ.'
                 : 'Each matched signal adds 25 points per category. Only paths and root README headings are checked.'}{' '}
@@ -347,6 +349,9 @@ function Report({ r }) {
           <div key={k} className="box">
             <h3>{labels[k]}</h3>
             <p>{String(r[k + '_review'].summary)}</p>
+            {r[k + '_review'].findings.length === 0 && (
+              <p>No findings retained for this reviewer after evidence checks.</p>
+            )}
             {r[k + '_review'].findings.map((f, i) => (
               <details key={i}>
                 <summary>

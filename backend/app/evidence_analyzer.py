@@ -25,6 +25,7 @@ TEST_MARKERS = {
 }
 
 TEST_FILE_SUFFIXES = (
+    ".test.mjs", ".spec.mjs", ".test.cjs", ".spec.cjs",
     ".test.js",
     ".test.jsx",
     ".test.ts",
@@ -251,7 +252,7 @@ def _dependency_evidence(
 def _is_test_file(path: PurePosixPath) -> bool:
     """Recognize common Python, JavaScript, and TypeScript test patterns."""
     if path.suffix.lower() not in {
-        ".py", ".js", ".jsx", ".ts", ".tsx", ".go", ".java", ".kt",
+        ".py", ".mjs", ".cjs", ".js", ".jsx", ".ts", ".tsx", ".go", ".java", ".kt",
         ".rs", ".cpp", ".c", ".cs", ".php", ".rb", ".swift",
     }:
         return False

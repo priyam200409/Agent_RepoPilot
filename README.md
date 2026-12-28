@@ -31,7 +31,7 @@ API schemas and interactive requests are available at http://localhost:8000/docs
 
 ## Evaluation results
 
-Run the backend tests and the offline-v5 suite for evidence validation, test detection, scoring and recommendation checks. Run `node --test frontend/scan.test.mjs` for browser scanner and import checks. These deterministic checks do not measure live model accuracy.
+Run the backend tests and the offline-v6 suite for evidence validation, test detection, scoring and recommendation checks. Run `node --test frontend/scan.test.mjs` for browser scanner and import checks. These deterministic checks do not measure live model accuracy.
 
 ## Deployment checklist
 
