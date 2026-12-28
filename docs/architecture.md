@@ -1,12 +1,41 @@
-# How a review is produced
+# How RepoPilot produces a report
 
-1. FastAPI validates a single URL field and permits three concurrent reviews per worker. The GitHub loader accepts GitHub repository URLs, checks public visibility, rejects truncated trees or more than 200 blobs and reads the selected blob revisions. It skips symlinks, common sensitive paths and generated files. Each candidate is limited to 100 KiB and the snapshot to 2 MiB.
-2. LangGraph derives structure and selects checks based on available files. Hygiene checks use bounded signals. Python syntax is parsed in a separate interpreter. Repository modules are never imported. The trace records steps, durations and skips.
-3. The reviewers receive deduplicated facts. Raw branch names, test paths, workflow paths, extensions and README prose stay out of model prompts. The recruiter context excludes code, container and security metrics. Each request allows 6,000 UTF-8 bytes of evidence plus instructions and up to 2,048 generated tokens. Missing usage stays unknown.
-4. Each reviewer has a 25-second SDK timeout and at most one retry shared across format and category corrections. Malformed output is omitted from the retry. Unsupported citations fail immediately. Pydantic checks shape, counts and references. Category and coverage checks constrain findings, but natural language filters can miss paraphrases or reject valid wording.
-5. Deterministic rules calculate component scores and rank actions using severity. Summaries use inspected facts. Matching actions share a recommendation with links to the original findings. The report checks IDs, references and score totals. Review text can still be wrong. Inspect cited facts and skipped files.
-6. The offline suite runs fixed synthetic cases, caches its endpoint result per process and runs independently in pytest. Its checks cover specific behaviors. A live model benchmark needs labeled examples, independent review and repeated trials.
+[Project overview](../README.md) · [Deployment](deployment.md)
 
-## Operational boundaries
+## Two analysis paths
 
-With or without an optional backend GitHub token, only public repositories are eligible. The GitHub API is called once for metadata, once for the tree and once per selected file. HTTP timeouts apply to individual requests. The concurrency cap is process-local. CORS limits browser origins and provides no authentication. Use an upstream gateway before opening paid inference to the public. Avoid logging raw prompts, provider errors or repository contents.
+```mermaid
+flowchart TD
+    UI[React dashboard] --> Q[Quick scan]
+    Q --> Browser[Browser reads GitHub tree and selected blobs]
+    Browser --> Estimate[Estimate scores and suggest actions]
+    UI --> API[FastAPI Full review]
+    API --> Gate[Validate request, access and quotas]
+    Gate --> Snapshot[Read public GitHub snapshot]
+    Snapshot --> Plan[LangGraph planner]
+    Plan --> Checks[Run applicable static checks]
+    Checks --> Facts[Select facts for each reviewer]
+    Facts --> Eng[Engineering review]
+    Eng --> Rec[Recruiter review]
+    Rec --> Verify[Validate citations and filter findings]
+    Verify --> Scores[Calculate scores and merge actions]
+    Scores --> Report[Report with inspection scope]
+    Estimate --> Report
+```
+
+The browser scanner in [scan.js](../frontend/src/scan.js) reads public metadata and the default branch tree. It checks eligible file paths, up to 20,000 README characters and up to three workflow files. Selected blobs have a 100 KiB limit. Partial scans disclose skipped checks. The browser sends no Quick scan requests to Groq.
+
+## Full review
+
+1. [FastAPI](../backend/app/main.py) accepts a single repository URL. It checks request size, access, rate limits and the three analysis slots per worker.
+2. The [GitHub loader](../backend/app/github_loader.py) verifies public visibility and rejects truncated or oversized trees. It reads selected blobs by revision and reuses connections and verified blobs within a snapshot. It skips symlinks, sensitive paths and generated content.
+3. The [graph](../backend/app/graph.py) selects checks from the available files. Python syntax is parsed in a separate interpreter. RepoPilot does not import repository modules, install project dependencies or run submitted tests.
+4. [Evidence selection](../backend/app/reviewer.py) removes duplicate facts and excludes branch names, test paths, workflow paths and README prose from prompts. Recruiter prompts also exclude security, code and containerization metrics. Each role receives up to 6,000 bytes of evidence and can generate up to 2,048 tokens per attempt. The configured model is `openai/gpt-oss-120b` through Groq.
+5. Each reviewer has a 25-second SDK timeout and at most two attempts. Format and category corrections share the retry allowance. Unsupported citations fail validation. Summaries come from observed facts. A reviewer can have no retained findings after filtering.
+6. Code calculates component scores and merges matching actions while preserving the highest priority and source IDs. [Report validation](../backend/app/schemas.py) checks references and score totals. The trace records durations and skipped stages. Missing token usage remains unknown.
+
+## Reading the results
+
+A workflow file is evidence of configuration. A matching test command is stronger evidence of automation. Neither proves execution. A missing security policy is a documentation observation, and a secret indicator requires human review. Static checks can miss issues.
+
+The offline suite runs on fixed inputs without live GitHub or model calls. For a live accuracy study, keep repository revisions fixed, label findings independently and compare repeated runs. Track missed issues, unsupported claims, latency and token use separately. A valid JSON report can still contain a mistaken suggestion.

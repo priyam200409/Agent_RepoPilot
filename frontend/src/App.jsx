@@ -188,7 +188,7 @@ function Report({ r }) {
             )}{' '}
             skipped{' '}
             {Number.isInteger(r.test_candidates) && (
-              <>· {r.test_candidates} possible test files </>
+              <>· {r.test_candidates} possible test {r.test_candidates === 1 ? 'file' : 'files'}</>
             )}{' '}
             {r.tree && <>· Tree {String(r.tree).slice(0, 8)}</>}
             {r.limitations?.map((note, i) => (

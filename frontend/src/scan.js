@@ -326,7 +326,8 @@ export function score(
             : guidance[label],
           rationale: automate
             ? candidates.length +
-              ' possible test files found without a supported CI workflow.'
+              (candidates.length === 1 ? ' possible test file' : ' possible test files') +
+              ' found without a supported CI workflow.'
             : 'No match in inspected paths or headings. Check existing equivalents first.',
           finding_ids: [],
         })

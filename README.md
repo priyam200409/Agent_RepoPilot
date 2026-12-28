@@ -1,60 +1,89 @@
 # RepoPilot
 
-RepoPilot turns a small public GitHub repository into an engineering and portfolio review. It separates observations, deterministic scores and model suggestions so a developer can inspect the reasons behind each action.
+[![RepoPilot CI](https://github.com/priyam200409/Agent_RepoPilot/actions/workflows/ci.yml/badge.svg)](https://github.com/priyam200409/Agent_RepoPilot/actions/workflows/ci.yml)
 
-## Try it locally
+RepoPilot reviews public GitHub repositories and turns the evidence into a prioritized improvement plan. Use it to check whether contributors can set up a project, find tests and understand what CI runs.
 
-Use Python 3.13 and Node 24. Run from the repository root in PowerShell.
+**[Open RepoPilot](https://repopilot-ai-o7ud.onrender.com)** · [Architecture and guardrails](docs/architecture.md) · [Deployment](docs/deployment.md) · [Frontend](frontend/README.md)
+
+![RepoPilot dashboard showing the built-in Atlas API sample, its score breakdown and suggested improvements](docs/dashboard.png)
+
+## Usage
+
+1. Paste a public repository URL such as `https://github.com/priyam200409/jobpulse`. Use the repository root without a branch or file path.
+2. Choose **Quick scan** for a first look. **Full review** appears when the backend has AI access configured. Hosted reviews require a private review code.
+3. Open **Actions** and expand **Why this matters**. Check **Scores** for the point breakdown and **Evidence** for the inspection scope. Full reviews also include reviewer findings and an execution trace.
+4. Export the report as JSON to keep it. History holds the ten most recent reports in memory and clears on reload.
+
+| | Quick scan | Full review |
+| --- | --- | --- |
+| Runs in | Browser using the GitHub API | FastAPI with a LangGraph workflow |
+| Scope | Up to 2,000 files, root README and up to three supported CI files | Up to 200 files in the tree, 100 KiB per selected file and 2 MiB of content |
+| Analysis | Path patterns, headings and CI command markers | Static checks, Python structure where applicable, engineering and recruiter reviews |
+| AI use | None | Selected facts sent to Groq |
+| Access | Public, subject to GitHub rate limits | Server credentials and a review code on Render |
+
+## How scoring works
+
+RepoPilot calculates scores in code. The two AI reviewers suggest improvements and cite evidence. The overall score is the rounded average of engineering and recruiter readiness. For example, 45 and 55 give an overall score of 50.
+
+| Signal | Engineering | Recruiter readiness |
+| --- | ---: | ---: |
+| Dependency manifest | 20 | 15 |
+| CI configuration | 25 | 10 |
+| Test files | 15 | 15 |
+| At least five eligible text files | 10 | 10 |
+| Container configuration | 15 | 0 |
+| Tests and a CI test command | 15 | 0 |
+| Nonempty root README | 0 | 15 |
+| Setup and usage headings | 0 | 20 |
+| Supporting documentation | 0 | 15 |
+
+Testing and security hygiene are separate checklists. Compare them within the same mode. Quick scan relies more on paths, while Full review checks file contents. A test candidate does not establish that tests passed. A missing heading can mean the author used a different label. Review skipped files before acting on a recommendation.
+
+## Local setup
+
+Use Python 3.13 and Node.js 24 to match CI. Run these PowerShell commands from the repository root. Quick scan and offline evaluations need no provider credentials.
 
 ```powershell
 py -3.13 -m venv backend\.venv
-.\backend\.venv\Scripts\python.exe -m pip install -r backend/requirements.lock
-.\backend\.venv\Scripts\python.exe -m pytest backend/tests -q
+.\backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.lock
+npm --prefix frontend ci
 .\backend\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --port 8000
 ```
 
-In another terminal run `npm --prefix frontend ci` and `npm --prefix frontend run dev`. Open http://localhost:5173 and choose **Evaluations**. This demo works without a key. For AI reviews set GROQ_API_KEY in the backend environment or in an untracked backend/.env and restart the API. Optional `GITHUB_TOKEN` in the same backend environment enables authenticated GitHub requests. Use only public read access. Keep both keys out of Git, logs and browser code. Enter the URL of a small public GitHub project. Inspect the skipped files, scores, trace and citations before acting on suggestions. Download JSON for an offline copy.
+In a second terminal run `npm --prefix frontend run dev`. Open [the dashboard](http://localhost:5173) or [FastAPI docs](http://localhost:8000/docs).
 
-![Offline checks in the local dashboard](docs/evaluations.png)
+For the combined app, run `docker build -t repopilot-web .` and then `docker run --rm -p 127.0.0.1:8000:8000 repopilot-web`. Open [localhost:8000](http://localhost:8000). See [deployment and access settings](docs/deployment.md) to enable Full review.
 
-## How it works
+## Testing
 
-The Vite/React dashboard in frontend/src calls FastAPI in backend/app. [Architecture and guardrails](docs/architecture.md) describes the LangGraph planner, conditional tools, two Groq reviewers and deterministic scoring. Scores reflect the inspected sample. The overall score is the rounded mean of engineering and recruiter scores. Testing and security hygiene have separate indicators.
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest backend/tests -q
+.\backend\.venv\Scripts\python.exe -m pip check
+npm --prefix frontend run lint
+node --test frontend/scan.test.mjs
+npm --prefix frontend run build
+```
 
-| Endpoint | Purpose |
+The release checks cover 163 backend tests and 12 frontend tests. The backend suite includes the 23 cases in [offline-v6](backend/app/evaluations.py). These check specific behaviors including secret redaction, prompt isolation, test recognition and scoring. They do not measure live AI accuracy. CI also audits dependencies and smoke-tests the combined container.
+
+<details>
+<summary>View the offline evaluation results</summary>
+
+![RepoPilot showing 23 of 23 offline checks passing](docs/evaluations.png)
+
+</details>
+
+## API
+
+| Method and route | Purpose |
 | --- | --- |
-| GET /api/health | Process health |
-| GET /api/evaluations | Fixed offline cases with individual results |
-| POST /api/analyze | Accepts `{"repository_url":"https://github.com/owner/repo"}` and returns a validated report |
+| `GET /api/health` | Check API availability |
+| `GET /api/capabilities` | Check whether Full review is enabled and whether a code is required |
+| `GET /api/evaluations` | Inspect the cached offline suite |
+| `POST /api/analyze` | Submit a public repository for Full review |
 
-API schemas and interactive requests are available at http://localhost:8000/docs.
+Send JSON such as `{"repository_url":"https://github.com/priyam200409/jobpulse"}`. Protected deployments require an `Authorization: Bearer <review-code>` header. Never send a Groq or GitHub key as a review code.
 
-## Evaluation results
-
-Run the backend tests and the offline-v6 suite for evidence validation, test detection, scoring and recommendation checks. Run `node --test frontend/scan.test.mjs` for browser scanner and import checks. These deterministic checks do not measure live model accuracy.
-
-## Deployment checklist
-
-Build the backend with `docker build -t repopilot-api backend`. Run locally with `docker run --rm -p 127.0.0.1:8000:8000 -e GITHUB_TOKEN -e GROQ_API_KEY repopilot-api` after setting the key in your shell. The image reads PORT (default 8000). Set FRONTEND_ORIGINS to the exact HTTPS frontend origin, comma-separated for multiple origins. Build the frontend with VITE_API_URL set to the HTTPS API origin, using frontend as the project root, npm ci, npm run build and dist as the publish directory. Never place secrets in VITE variables.
-
-Before public traffic, verify the container workflow, configure gateway rate limits, request size limits and a provider spend cap. Check HTTPS, CORS, the health and evaluations routes, then perform a live analysis and compare its citations with the source. The CI workflow runs tests, dependency audits, frontend lint/build and an image smoke test. Deployment is manual.
-
-## Limits and future work
-
-Public projects only. Static indicators cannot establish test outcomes, code coverage or absence of vulnerabilities. Unauthenticated GitHub API limits can interrupt analysis. Future work includes calibrated live reviewer evaluations on labeled repositories and deployment monitoring.
-
-Built by Priyam Srivastava.
-
-## Dashboard and API in one container
-
-From the project root run `docker build -t repopilot-web .` then `docker run --rm -p 127.0.0.1:8000:8000 -e GITHUB_TOKEN -e GROQ_API_KEY repopilot-web`. Open http://127.0.0.1:8000. For hosting, use the root Dockerfile, configure PORT and the exact FRONTEND_ORIGINS, use /api/health as the health check and store provider keys only as service secrets. Start with a private service. Before public access enforce identity, per-user quotas and provider spending limits. REVIEWS_PER_MINUTE defaults to 12 across one process. Replicas do not share this limit.
-
-Quick scan uses the browser's unauthenticated GitHub quota, up to 2,000 blob entries and a 100 KiB root README.md limit. Quick scan checks up to three workflow files (100 KiB each) and the first 20,000 README characters. It estimates engineering and recruiter readiness using the backend point weights. File paths are only candidates. A workflow command does not establish that tests passed. Testing and security use separate path checklists. Older imported scans retain their original scores. The full review uses the backend rubric and sends selected facts to Groq. Compare scores only within the same mode. Imports check structure and arithmetic without authenticating the report source. History is in memory and clears on reload.
-
-## Hosted review access
-
-Quick scan works without a provider key. Render requires an access code for Full review. On other hosts set REQUIRE_REVIEW_CODE=1. Keep REVIEWS_PER_MINUTE=0 until ready. Configure GROQ_API_KEY and REVIEW_ACCESS_CODES as server secrets. Generate a distinct random code per reviewer with Python secrets.token_hex(32) and separate multiple codes with commas. Only use the review code over HTTPS. Never enter a provider key in the browser. Set REVIEWS_PER_MINUTE to a positive value to enable reviews.
-
-The default protected limits are two requests per code per minute, five per code per UTC day and twenty total per UTC day. Configure REVIEWS_PER_CODE_MINUTE, REVIEWS_PER_CODE_DAY and REVIEWS_PER_DAY for a single process. DAILY_COMPLETION_LIMIT defaults to 163840 completion tokens, reserving both reviewers and retries upfront even on failed requests. Counters reset on restart and are local to each worker. Use shared durable limits for multiple instances and set provider spend limits separately. Input tokens are outside this reservation.
-
-Import checks include score totals and matching finding citations. A consistent export can still be fabricated. Verify important results against the inspected revision.
+Built by [Priyam Srivastava](https://github.com/priyam200409).
