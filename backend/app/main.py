@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from backend.app.evaluations import run_evaluations
 from backend.app.graph import RepositoryLoadError, analysis_graph
 from backend.app.reviewer import ReviewUnavailable
+from backend.app.review_limits import Budget, identity, available, protected, number
 
 
 def allowed_origins():
@@ -33,6 +34,7 @@ def allowed_origins():
     return values
 
 
+_budget = Budget()
 _slots = BoundedSemaphore(3)
 app = FastAPI(title="RepoPilot API")
 
@@ -41,7 +43,7 @@ app.add_middleware(
     allow_origins=allowed_origins(),
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
@@ -100,11 +102,10 @@ def health_check():
 
 @app.get("/api/capabilities")
 def capabilities():
-    try:
-        enabled = int(os.getenv("REVIEWS_PER_MINUTE", "12")) > 0
-    except ValueError:
-        enabled = False
-    return {"full_review": enabled and bool(os.getenv("GROQ_API_KEY", "").strip())}
+    result = {"full_review": available()}
+    if protected():
+        result["requires_code"] = True
+    return result
 
 
 @app.get("/api/evaluations")
@@ -115,14 +116,16 @@ def evaluations():
 
 
 @app.post("/api/analyze")
-def analyze_repository(request: AnalyzeRequest):
+def analyze_repository(request: AnalyzeRequest, connection: Request):
+    user = identity(connection)
     if not _slots.acquire(blocking=False):
         raise HTTPException(429, "All review slots are busy. Try again shortly.")
     try:
-        limit = int(os.getenv("REVIEWS_PER_MINUTE", "12"))
+        limit = number("REVIEWS_PER_MINUTE", 12)
         if not _admit(monotonic(), limit):
             raise HTTPException(429, "Review limit reached. Try again in a minute.",
                                 headers={"Retry-After": "60"})
+        _budget.reserve(user)
         result = analysis_graph.invoke({
             "repository_url": request.repository_url,
         })

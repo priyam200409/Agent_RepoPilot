@@ -31,7 +31,7 @@ API schemas and interactive requests are available at http://localhost:8000/docs
 
 ## Evaluation results
 
-Run the backend tests and the offline-v4 suite for evidence validation, test detection, scoring and recommendation checks. Run `node --test frontend/scan.test.mjs` for browser scanner and import checks. These deterministic checks do not measure live model accuracy.
+Run the backend tests and the offline-v5 suite for evidence validation, test detection, scoring and recommendation checks. Run `node --test frontend/scan.test.mjs` for browser scanner and import checks. These deterministic checks do not measure live model accuracy.
 
 ## Deployment checklist
 
@@ -49,4 +49,12 @@ Built by Priyam Srivastava.
 
 From the project root run `docker build -t repopilot-web .` then `docker run --rm -p 127.0.0.1:8000:8000 -e GITHUB_TOKEN -e GROQ_API_KEY repopilot-web`. Open http://127.0.0.1:8000. For hosting, use the root Dockerfile, configure PORT and the exact FRONTEND_ORIGINS, use /api/health as the health check and store provider keys only as service secrets. Start with a private service. Before public access enforce identity, per-user quotas and provider spending limits. REVIEWS_PER_MINUTE defaults to 12 across one process. Replicas do not share this limit.
 
-Quick scan uses the browser's unauthenticated GitHub quota, up to 2,000 blob entries and a 100 KiB root README.md limit. Each category uses four equally weighted signals. The full review uses the backend rubric and sends selected facts to Groq. Compare scores only within the same mode. Imports check structure and arithmetic without authenticating the report source. History is in memory and clears on reload.
+Quick scan uses the browser's unauthenticated GitHub quota, up to 2,000 blob entries and a 100 KiB root README.md limit. Quick scan checks up to three workflow files (100 KiB each) and the first 20,000 README characters. It estimates engineering and recruiter readiness using the backend point weights. File paths are only candidates. A workflow command does not establish that tests passed. Testing and security use separate path checklists. Older imported scans retain their original scores. The full review uses the backend rubric and sends selected facts to Groq. Compare scores only within the same mode. Imports check structure and arithmetic without authenticating the report source. History is in memory and clears on reload.
+
+## Hosted review access
+
+Quick scan works without a provider key. Render requires an access code for Full review. On other hosts set REQUIRE_REVIEW_CODE=1. Keep REVIEWS_PER_MINUTE=0 until ready. Configure GROQ_API_KEY and REVIEW_ACCESS_CODES as server secrets. Generate a distinct random code per reviewer with Python secrets.token_hex(32) and separate multiple codes with commas. Only use the review code over HTTPS. Never enter a provider key in the browser. Set REVIEWS_PER_MINUTE to a positive value to enable reviews.
+
+The default protected limits are two requests per code per minute, five per code per UTC day and twenty total per UTC day. Configure REVIEWS_PER_CODE_MINUTE, REVIEWS_PER_CODE_DAY and REVIEWS_PER_DAY for a single process. DAILY_COMPLETION_LIMIT defaults to 163840 completion tokens, reserving both reviewers and retries upfront even on failed requests. Counters reset on restart and are local to each worker. Use shared durable limits for multiple instances and set provider spend limits separately. Input tokens are outside this reservation.
+
+Import checks include score totals and matching finding citations. A consistent export can still be fabricated. Verify important results against the inspected revision.

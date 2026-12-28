@@ -296,3 +296,44 @@ def test_capabilities(monkeypatch, limit, key, expected):
     monkeypatch.setenv("REVIEWS_PER_MINUTE", limit)
     monkeypatch.setenv("GROQ_API_KEY", key)
     assert client.get("/api/capabilities").json() == {"full_review": expected}
+
+
+def test_render_requires_access_before_upstream(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("GROQ_API_KEY", "example")
+    monkeypatch.delenv("REVIEW_ACCESS_CODES", raising=False)
+    payload = {"repository_url": "https://github.com/a/b"}
+    with patch("backend.app.main.analysis_graph.invoke", return_value={"report": {}}) as invoke:
+        assert client.post("/api/analyze", json=payload).status_code == 503
+        monkeypatch.setenv("REVIEW_ACCESS_CODES", "a" * 32)
+        assert client.get("/api/capabilities").json() == {"full_review": True, "requires_code": True}
+        assert client.post("/api/analyze", json=payload).status_code == 401
+        invoke.assert_not_called()
+        headers = {"Authorization": "Bearer " + "a" * 32}
+        assert client.post("/api/analyze", json=payload, headers=headers).status_code == 200
+        invoke.assert_called_once()
+
+
+def test_completion_reservation_is_global(monkeypatch):
+    from fastapi import HTTPException
+    from backend.app.review_limits import Budget, RESERVATION
+    monkeypatch.setenv("DAILY_COMPLETION_LIMIT", str(RESERVATION))
+    budget = Budget()
+    budget.reserve(0, 0, 1)
+    with pytest.raises(HTTPException) as error:
+        budget.reserve(1, 61, 1)
+    assert error.value.status_code == 429
+    budget.reserve(1, 62, 2)
+
+
+def test_code_throttle_is_independent():
+    from fastapi import HTTPException
+    from backend.app.review_limits import Budget
+    budget = Budget()
+    budget.reserve(0, 0)
+    budget.reserve(0, 1)
+    with pytest.raises(HTTPException) as error:
+        budget.reserve(0, 2)
+    assert error.value.status_code == 429
+    budget.reserve(1, 3)
+    budget.reserve(0, 60)

@@ -39,6 +39,7 @@ DOCUMENTATION_FILES = {
     "README.md",
     "CONTRIBUTING.md",
     "CHANGELOG.md",
+    "docs/architecture.md",
 }
 
 CONTAINER_FILES = {
@@ -105,7 +106,10 @@ def structure_evidence(snapshot: RepositorySnapshot) -> list[dict]:
         },
     ]
 
-    evidence.extend(_documentation_evidence(paths))
+    evidence.extend(_documentation_evidence([
+        PurePosixPath(file.path) for file in snapshot.files
+        if file.content.strip() or file.path.lower() == "readme.md"
+    ]))
     evidence.append({
         "category": "documentation",
         "metric": "root_readme_inspected",

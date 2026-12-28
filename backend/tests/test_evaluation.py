@@ -393,7 +393,7 @@ def test_offline_suite_is_reproducible_and_passes():
 
     result = run_evaluations()
     assert result == run_evaluations()
-    assert result["total"] == 19
+    assert result["total"] == 22
     assert [c for c in result["cases"] if c["status"] != "pass"] == []
 
 

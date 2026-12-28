@@ -186,7 +186,17 @@ function Report({ r }) {
               (a, b) => a + Number(b),
               0,
             )}{' '}
-            skipped {r.tree && <>· Tree {String(r.tree).slice(0, 8)}</>}
+            skipped{' '}
+            {Number.isInteger(r.test_candidates) && (
+              <>· {r.test_candidates} possible test files </>
+            )}{' '}
+            {r.tree && <>· Tree {String(r.tree).slice(0, 8)}</>}
+            {r.limitations?.map((note, i) => (
+              <span key={i}>
+                <br />
+                Partial scan · {note}
+              </span>
+            ))}
           </p>
         </div>
         <button onClick={() => exportFile(r)}>
@@ -295,7 +305,9 @@ function Report({ r }) {
             nearest integer. Testing and security are separate indicators.{' '}
             {full
               ? 'Points follow the backend rubric.'
-              : 'Each matched signal adds 25 points per category. Only paths and root README headings are checked.'}{' '}
+              : r.rubric === 'weighted-v2'
+                ? 'Weighted estimates use file paths, README headings and CI command markers. Full reviews inspect more content and can differ.'
+                : 'Each matched signal adds 25 points per category. Only paths and root README headings are checked.'}{' '}
             Scores cannot establish coverage, security or code quality.
           </p>
           {Object.entries(labels).map(([k, l]) => (
@@ -374,18 +386,26 @@ function App() {
     [error, warn] = useState(''),
     [stage, progress] = useState(''),
     [mode, setMode] = useState('Quick scan'),
+    [requiresCode, setRequiresCode] = useState(false),
     [fullAvailable, setFullAvailable] = useState(false),
     [checks, update] = useState(null)
-  const file = useRef(),
+  const access = useRef(),
+    file = useRef(),
     active = useRef()
   useEffect(() => {
     if (!api) return
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 15000)
-    fetch(api + '/api/capabilities', { signal: controller.signal, cache: 'no-store' })
+    fetch(api + '/api/capabilities', {
+      signal: controller.signal,
+      cache: 'no-store',
+    })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!controller.signal.aborted) setFullAvailable(data?.full_review === true)
+        if (!controller.signal.aborted) {
+          setRequiresCode(data?.requires_code === true)
+          setFullAvailable(data?.full_review === true)
+        }
       })
       .catch(() => {}) // Browser scans remain available during API outages.
       .finally(() => clearTimeout(timeout))
@@ -409,7 +429,8 @@ function App() {
     active.current = null
     progress('')
   }
-  async function run(e) {
+  async function run(e, quick = false) {
+    const selected = quick ? 'Quick scan' : mode
     e.preventDefault()
     if (active.current) return
     warn('')
@@ -417,20 +438,28 @@ function App() {
     active.current = controller
     const timer = setTimeout(
       () => controller.abort(),
-      mode === 'Quick scan' ? 45000 : 180000,
+      selected === 'Quick scan' ? 45000 : 180000,
     )
     try {
       show(null)
       const name = slug(url)
       let r
-      if (mode === 'Quick scan')
+      if (selected === 'Quick scan')
         r = await scan(name, controller.signal, progress)
       else {
+        const code = requiresCode ? access.current?.value.trim() : ''
+        if (requiresCode && !code)
+          throw Error('Enter your review access code or choose Quick scan.')
+        if (access.current) access.current.value = ''
         progress('Loading files and checking reviewer evidence')
         const res = await fetch(api + '/api/analyze', {
           method: 'POST',
           signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' },
+          redirect: 'error',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(code ? { Authorization: 'Bearer ' + code } : {}),
+          },
           body: JSON.stringify({
             repository_url: 'https://github.com/' + name,
           }),
@@ -508,7 +537,7 @@ function App() {
             ['Sample test signals', r.testing_scores.overall === 75],
             [
               'Export round trip',
-              valid(JSON.parse(JSON.stringify(r))).overall_score === 88,
+              valid(JSON.parse(JSON.stringify(r))).overall_score === 93,
             ],
           ].map(([name, v]) => ({ name, status: v ? 'pass' : 'fail' })),
         )
@@ -567,6 +596,16 @@ function App() {
         {error && (
           <div role="alert">
             {error}
+            {page === 'Analyze' && mode === 'Full review' && url && !stage && (
+              <button
+                onClick={(e) => {
+                  setMode('Quick scan')
+                  run(e, true)
+                }}
+              >
+                Run Quick scan instead
+              </button>
+            )}
             <button aria-label="Dismiss" onClick={() => warn('')}>
               <X />
             </button>
@@ -629,6 +668,19 @@ function App() {
                   </button>
                 )}
               </form>
+              {requiresCode && mode === 'Full review' && (
+                <label className="review-code">
+                  Review access code
+                  <input
+                    ref={access}
+                    disabled={!!stage}
+                    type="password"
+                    autoComplete="off"
+                    maxLength={128}
+                    placeholder="Enter your code for this review"
+                  />
+                </label>
+              )}
               <div className="foot" role="status">
                 {stage ? (
                   <>
@@ -639,7 +691,7 @@ function App() {
                   <>
                     <ShieldCheck />
                     {mode === 'Quick scan'
-                      ? 'Quick scan · Public GitHub only · Checks file paths and README headings in your browser'
+                      ? 'Quick scan · Public GitHub only · Checks paths, README headings and up to 3 CI files in your browser'
                       : 'Public repos up to 200 files · Groq receives selected facts'}{' '}
                   </>
                 )}

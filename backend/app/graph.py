@@ -404,6 +404,7 @@ def calculate_repository_scores(
     has_additional_docs = (
         _has_documentation(evidence, "CONTRIBUTING.md")
         or _has_documentation(evidence, "CHANGELOG.md")
+        or _has_documentation(evidence, "docs/architecture.md")
     )
     has_organized_repository = (
         isinstance(file_count, int)
@@ -514,7 +515,7 @@ def calculate_repository_scores(
             15,
             has_additional_docs,
             "Additional project documentation was detected.",
-            "No CONTRIBUTING.md or CHANGELOG.md was detected.",
+            "No contributor guide, changelog or docs/architecture.md detected.",
         ),
         "dependency_manifest": (
             15,

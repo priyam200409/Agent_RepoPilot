@@ -73,8 +73,22 @@ def _sections(content):
             if item["metric"] == "readme_section_marker" and item["value"]["detected"]}
 
 
+def _weighted_project():
+    scores = calculate_repository_scores(_facts({
+        "README.md": "# Demo\n## Local setup", "requirements.txt": "pytest",
+        "app.py": "x=1", "tests/test_app.py": "def test_ok(): assert True",
+        "pytest.ini": "[pytest]",
+    }))
+    return (scores["engineering"].overall, scores["recruiter"].overall) == (45, 65)
+
+
 def run_evaluations():
     checks = {
+        "Weighted Python project without CI": _weighted_project,
+        "Architecture notes count as supporting documentation": lambda: calculate_repository_scores(
+            _facts({"docs/architecture.md": "# Architecture"}))["recruiter"].overall == 15,
+        "Blank supporting documentation earns no points": lambda: calculate_repository_scores(
+            _facts({"CONTRIBUTING.md": "  "}))["recruiter"].overall == 0,
         "Decorated README labels": lambda: _sections("✨ Key Features\n🚀 Installation & Setup\n💻 Usage") == {"features", "installation", "usage"},
         "Ignore decorated prose and fenced labels": lambda: not _sections("Usage varies by platform\n~~~\n💻 Usage\n~~~"),
         "Local setup alias": lambda: _sections("## Try it locally") == {"installation"},
@@ -107,6 +121,6 @@ def run_evaluations():
             status = "error"
         cases.append({"name": name, "status": status})
     return {
-        "suite": "offline-v4", "cases": cases, "total": len(cases),
+        "suite": "offline-v5", "cases": cases, "total": len(cases),
         "passed": sum(c["status"] == "pass" for c in cases),
     }

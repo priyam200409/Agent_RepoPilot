@@ -488,3 +488,25 @@ footer {
     gap: 6px;
   }
 }
+
+.review-code {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  color: #fff;
+}
+.review-code input {
+  background: #fff;
+  color: #152039;
+  border: 1px solid #bbb8fa;
+  padding: 12px;
+  border-radius: 9px;
+  width: min(100%, 320px);
+  min-width: 0;
+}
+.review-code input:focus-visible {
+  outline: 3px solid #bcb5ff;
+  outline-offset: 3px;
+}
